@@ -12,7 +12,7 @@ const GRAFFITI = [
 
 // ctx = { group, TILE, WALL_H, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint }
 export function addDecorations(ctx) {
-  const { group, TILE, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint } = ctx;
+  const { group, TILE, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint, colliders } = ctx;
 
   // Keep set-dressing away from the spawn area and the exit.
   const blocked = (i, j) => {
@@ -68,17 +68,18 @@ export function addDecorations(ctx) {
   for (let n = 0; n < 9 && ti < tiles.length; n++) {
     const s = tileSpot();
     const r = Math.random();
-    let prop;
-    if (r < 0.4) prop = makeDesk();
-    else if (r < 0.72) prop = makeChair();
+    let prop, cr; // cr = collision radius
+    if (r < 0.4) { prop = makeDesk(); cr = 0.6; }
+    else if (r < 0.72) { prop = makeChair(); cr = 0.32; }
     else {
-      prop = makeBody();
+      prop = makeBody(); cr = 0.55;
       const blood = floorDecal(stainTexture('blood'), 2.0); // pooled blood under the body
       blood.position.set(s.x, 0.02, s.z); group.add(blood);
     }
     prop.position.set(s.x, 0, s.z);
     prop.rotation.y = Math.random() * Math.PI * 2;
     group.add(prop);
+    if (colliders) colliders.push({ x: s.x, z: s.z, r: cr }); // make it solid
   }
 }
 

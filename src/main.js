@@ -817,8 +817,8 @@ winRestartBtn.addEventListener('click', () => {
 });
 winMenuBtn.addEventListener('click', returnToMenu);
 
-// --- Gamepad/input debug panel (toggle with the backtick ` key) ---
-let showDebug = true;
+// --- Gamepad/input debug panel (dev only; OFF by default, toggle with backtick `) ---
+let showDebug = false;
 window.addEventListener('keydown', (e) => {
   // Don't let the dev shortcuts (debug `, demo M) eat letters while naming.
   const typingName = screenState === 'lobby' && FIELDS[lobbyConfigs[0].cursor] === 'name';

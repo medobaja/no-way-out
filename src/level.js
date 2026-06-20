@@ -128,7 +128,11 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
   walls.computeBoundingSphere(); // so raycasts/culling have correct bounds
   group.add(walls);
 
-  // --- Collision: push a circle (x,z,r) out of any overlapping wall tiles. ---
+  // Solid props (bodies/desks/chairs) register a circular collider here so the
+  // player + monsters can't walk through them. Filled by addDecorations().
+  const propColliders = [];
+
+  // --- Collision: push a circle (x,z,r) out of wall tiles AND solid props. ---
   function collide(x, z, r) {
     for (let iter = 0; iter < 3; iter++) {
       const ci = Math.floor(x / TILE), cj = Math.floor(z / TILE);
@@ -154,6 +158,15 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
           }
           moved = true;
         }
+      }
+      // Push out of any overlapping prop colliders (solid bodies/desks/chairs).
+      for (let k = 0; k < propColliders.length; k++) {
+        const c = propColliders[k];
+        const dx = x - c.x, dz = z - c.z, rr = r + c.r, d2 = dx * dx + dz * dz;
+        if (d2 >= rr * rr) continue;
+        if (d2 > 1e-8) { const d = Math.sqrt(d2); x += (dx / d) * (rr - d); z += (dz / d) * (rr - d); }
+        else { x += rr; }
+        moved = true;
       }
       if (!moved) break;
     }
@@ -234,7 +247,7 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
   }
 
   // --- Set-dressing: graffiti, stains, props (decorative; disposed with group) ---
-  addDecorations({ group, TILE, WALL_H, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint });
+  addDecorations({ group, TILE, WALL_H, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint, colliders: propColliders });
 
   return {
     group, collide, randomFloorPoint, spawnPoints, exitPoint, setExitLocked,

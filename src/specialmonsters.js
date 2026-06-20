@@ -195,7 +195,7 @@ export class Stalker {
     this._bob = Math.random() * Math.PI * 2;
     this._seen = false;
     this._ray = new THREE.Raycaster();
-    this.unseenSpeed = 5.6; this.damage = 24; this.attackRange = 2.0; this.attackCooldown = 1.3; this.knockback = 1.5;
+    this.unseenSpeed = 5.6; this.damage = 30; this.attackRange = 2.0; this.attackCooldown = 1.3; this.knockback = 1.5;
     this.seeRange = 30; this.coneCos = Math.cos(0.95); // ~54° half-angle "on screen"
 
     this.group = new THREE.Group();

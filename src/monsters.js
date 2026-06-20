@@ -11,7 +11,7 @@ export const MONSTER_TYPES = {
   wanderer: {
     name: 'Wanderer', kind: 'wanderer', color: 0x463a56,
     health: 100, speed: 1.9, patrolSpeed: 0.8, knockback: 1.8, // heavy — shoves back less
-    damage: 12, attackRange: 1.8, attackCooldown: 1.3, sightRange: 8, // lurks until you're close
+    damage: 18, attackRange: 1.8, attackCooldown: 1.3, sightRange: 8, // lurks until you're close, hits hard
   },
   crawler: {
     name: 'Crawler', kind: 'crawler', color: 0x6a2a2a,
