@@ -147,6 +147,8 @@ export class Audio {
   }
 
   shoot(weaponKey) {
+    // Real gun-shot clip per weapon; fall back to synth if it didn't load.
+    if (this.clips['shoot_' + weaponKey]) { this.play('shoot_' + weaponKey, { gain: weaponKey === 'rifle' ? 0.38 : 0.5 }); return; }
     if (weaponKey === 'rifle') {
       this._noiseBurst({ dur: 0.07, type: 'highpass', freq: 1700, q: 0.7, gain: 0.30 });
       this._tone({ freq: 210, slideTo: 90, dur: 0.06, type: 'square', gain: 0.16 });
@@ -156,7 +158,9 @@ export class Audio {
     }
   }
 
+  // Weapon swap = rack/reload the new gun: the reload clip, else a synth click.
   swap() {
+    if (this.clips.reload) { this.play('reload', { gain: 0.5 }); return; }
     this._tone({ freq: 620, dur: 0.05, type: 'square', gain: 0.14 });
     this._tone({ freq: 920, dur: 0.05, type: 'square', gain: 0.11, delay: 0.06 });
   }
