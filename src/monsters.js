@@ -134,6 +134,7 @@ class Monster {
     this.ctx.effects.blood(this.group.position.clone().setY(this.bodyY));
     this.ctx.audio?.monsterDie?.();
     this.ctx.audio?.killConfirm?.(); // satisfying "kill confirmed" ding
+    if (this.type.kind === 'crawler') this.ctx.audio?.killSmall?.(); // the little one gets the joke sound
     this.ctx.scene.remove(this.group);
   }
 

@@ -10,7 +10,53 @@ export class Audio {
     this._amb = null;        // running ambience nodes (null when stopped)
     this._ambTimer = null;   // timer for the next random one-shot
     this._lastSting = 0;     // rate-limit the monster sting
+    this.clips = {};         // name -> decoded AudioBuffer (downloaded mp3s)
+    this.loops = {};         // name -> active looping source node
   }
+
+  // ===== Downloaded audio clips (mp3), routed through the master gain so they
+  //       balance with the synthesized SFX. Each play()/event no-ops silently if
+  //       the clip failed to load (so a missing file never breaks the game). =====
+  async loadClips(map) {
+    if (!this.ctx) return;
+    await Promise.all(Object.entries(map).map(async ([name, url]) => {
+      try {
+        const data = await (await fetch(url)).arrayBuffer();
+        this.clips[name] = await this.ctx.decodeAudioData(data);
+      } catch (e) { /* missing/undecodable — skip */ }
+    }));
+  }
+
+  play(name, { gain = 1, loop = false, rate = 1 } = {}) {
+    if (!this.ctx || !this.clips[name]) return null;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.clips[name]; src.loop = loop; src.playbackRate.value = rate;
+    const g = this.ctx.createGain(); g.gain.value = gain;
+    src.connect(g); g.connect(this.master);
+    src.start();
+    return { src, g };
+  }
+  startLoop(name, gain = 0.4) {
+    if (this.loops[name]) return;
+    const node = this.play(name, { gain, loop: true });
+    if (node) this.loops[name] = node;
+  }
+  stopLoop(name) {
+    const node = this.loops[name];
+    if (node) { try { node.src.stop(); } catch (e) { /* already stopped */ } this.loops[name] = null; }
+  }
+
+  // Event sounds (clip-backed; balanced against the synth bed).
+  menuMusic()      { this.startLoop('menu_music', 0.3); }
+  stopMenuMusic()  { this.stopLoop('menu_music'); }
+  gameStart()      { this.play('game_start', { gain: 0.55 }); }
+  killSmall()      { this.play('kill_small', { gain: 0.5 }); }
+  playerDeath()    { this.play('death', { gain: 0.6 }); }
+  puzzleSolved()   { this.play('puzzle_solved', { gain: 0.55 }); }
+  button1()        { this.play('button1', { gain: 0.5 }); }
+  button2()        { this.play('button2', { gain: 0.5 }); }
+  levelComplete(n) { this.play('level' + n, { gain: 0.5 }); }
+  gameFinish()     { this.play('game_finish', { gain: 0.6 }); }
 
   // Create (or resume) the audio engine. Safe to call repeatedly.
   init() {
@@ -120,11 +166,11 @@ export class Audio {
     this._tone({ freq: 1320, dur: 0.10, type: 'square', gain: 0.18, delay: 0.06 });
   }
 
-  // Distinct dramatic stinger when a player goes down.
+  // A player goes down — the "oof" clip over a light synth thud.
   downed() {
-    this._tone({ freq: 300, slideTo: 90, dur: 0.5, type: 'sawtooth', gain: 0.26 });
-    this._tone({ freq: 180, slideTo: 55, dur: 0.6, type: 'sine', gain: 0.20, delay: 0.04 });
-    this._noiseBurst({ dur: 0.3, type: 'lowpass', freq: 320, gain: 0.20 });
+    this.play('teammate_down', { gain: 0.55 });
+    this._tone({ freq: 300, slideTo: 90, dur: 0.45, type: 'sawtooth', gain: 0.14 });
+    this._noiseBurst({ dur: 0.3, type: 'lowpass', freq: 320, gain: 0.12 });
   }
 
   revive() {
@@ -204,6 +250,11 @@ export class Audio {
   }
 
   _randomAmbientSound() {
+    // ~40% of the time, a downloaded creepy clip (quiet); otherwise a synth one-shot.
+    if (Math.random() < 0.4) {
+      const n = 1 + Math.floor(Math.random() * 4);
+      if (this.clips['creepy' + n]) { this.play('creepy' + n, { gain: 0.3 }); return; }
+    }
     const pick = Math.floor(Math.random() * 5);
     if (pick === 0) this._distantThud();
     else if (pick === 1) this._creak();

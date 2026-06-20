@@ -37,6 +37,27 @@ game.menu = createMenuScene(); // live 3D background for the title screen
 
 // --- Combat world: things shots can hit, hit effects, sound, monsters, medkits ---
 const audio = new Audio();
+
+// Downloaded mp3 clips (served from public/sounds/). Browsers block audio until a
+// user gesture, so we init + load on the first key/click, then start menu music.
+const SOUND_URLS = {
+  menu_music: '/sounds/menu_music.mp3', game_start: '/sounds/game_start.mp3',
+  kill_small: '/sounds/kill_small.mp3', death: '/sounds/death.mp3',
+  teammate_down: '/sounds/teammate_down.mp3', puzzle_solved: '/sounds/puzzle_solved.mp3',
+  button1: '/sounds/button1.mp3', button2: '/sounds/button2.mp3',
+  level1: '/sounds/level1.mp3', level2: '/sounds/level2.mp3', level3: '/sounds/level3.mp3', level4: '/sounds/level4.mp3',
+  game_finish: '/sounds/game_finish.mp3',
+  creepy1: '/sounds/creepy1.mp3', creepy2: '/sounds/creepy2.mp3', creepy3: '/sounds/creepy3.mp3', creepy4: '/sounds/creepy4.mp3',
+};
+let audioUnlocked = false;
+function unlockAudio() {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  audio.init();
+  audio.loadClips(SOUND_URLS).then(() => { if (game.inMenu) audio.menuMusic(); });
+}
+window.addEventListener('keydown', unlockAudio);
+window.addEventListener('pointerdown', unlockAudio);
 const hittables = [...level.solids];                 // walls/floor/ceiling block shots
 const effects = new Effects(scene);
 const monsters = new MonsterManager({ scene, level, hittables, effects, audio, onDamage: registerDamage });
@@ -599,6 +620,8 @@ function activateMenu() {
 
 function beginGame() {
   audio.init();
+  audio.stopMenuMusic();
+  audio.gameStart();
   audio.startAmbience(); // low hum/drone bed + distant one-shots
   screenState = null;
   ['menu', 'howto', 'credits', 'lobby', 'pause'].forEach((k) => screens[k].classList.add('hidden'));
@@ -627,6 +650,7 @@ function returnToMenu() {
   started = false;
   game.gameOver = false;
   audio.stopAmbience();
+  audio.menuMusic(); // back to the title loop
   gameOverEl.classList.add('hidden');
   winEl.classList.add('hidden');
   objectiveEl.style.display = 'none';
@@ -716,6 +740,7 @@ function pollMenuGamepad() {
 
 // --- Game over + restart ---
 game.onGameOver = () => {
+  audio.playerDeath();
   gameOverEl.classList.remove('hidden');
   if (document.pointerLockElement) document.exitPointerLock(); // free the cursor for the button
 };
@@ -748,6 +773,7 @@ function setupObjective(def) {
 game.onObjectiveComplete = () => {
   level.setExitLocked(false);
   audio.unlock?.();
+  audio.puzzleSolved?.(); // "anime wow"
 };
 
 function disposeLevel(lvl) {
@@ -803,8 +829,10 @@ function loadStage(n) {
 
 game.onStageClear = () => {
   if (stageIndex + 1 < STAGES.length) {
+    audio.levelComplete(1 + Math.floor(Math.random() * 4)); // a random stage-clear jingle
     loadStage(stageIndex + 1);
   } else {
+    audio.gameFinish(); // win → outro song
     winEl.classList.remove('hidden'); // final stage cleared → you escaped
     if (document.pointerLockElement) document.exitPointerLock();
   }
