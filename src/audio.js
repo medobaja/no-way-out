@@ -88,6 +88,9 @@ export class Audio {
   button2()        { this.play('button2', { gain: 0.5 }); }
   levelComplete(n) { this.play('level' + n, { gain: 0.5 }); }
   gameFinish()     { this.play('game_finish', { gain: 0.6 }); }
+  hurt()           { this.play('hurt', { gain: 0.5, cap: 2 }); }      // player takes damage
+  flashlightClick() { this.play('flashlight', { gain: 0.55 }); }      // toggle the flashlight
+  funny()          { this.play('funny' + (Math.random() < 0.5 ? 1 : 2), { gain: 0.55, cap: 1 }); }
 
   // Create (or resume) the audio engine. Safe to call repeatedly.
   init() {
@@ -287,7 +290,7 @@ export class Audio {
   _randomAmbientSound() {
     // ~40% of the time, a downloaded creepy clip (quiet); otherwise a synth one-shot.
     if (Math.random() < 0.4) {
-      const n = 1 + Math.floor(Math.random() * 4);
+      const n = 1 + Math.floor(Math.random() * 10); // creepy1..creepy10
       if (this.clips['creepy' + n]) { this.play('creepy' + n, { gain: 0.3 }); return; }
     }
     const pick = Math.floor(Math.random() * 5);

@@ -48,7 +48,10 @@ const SOUND_URLS = {
   level1: '/sounds/level1.mp3', level2: '/sounds/level2.mp3', level3: '/sounds/level3.mp3', level4: '/sounds/level4.mp3',
   game_finish: '/sounds/game_finish.mp3',
   creepy1: '/sounds/creepy1.mp3', creepy2: '/sounds/creepy2.mp3', creepy3: '/sounds/creepy3.mp3', creepy4: '/sounds/creepy4.mp3',
+  creepy5: '/sounds/creepy5.mp3', creepy6: '/sounds/creepy6.mp3', creepy7: '/sounds/creepy7.mp3',
+  creepy8: '/sounds/creepy8.mp3', creepy9: '/sounds/creepy9.mp3', creepy10: '/sounds/creepy10.mp3',
   shoot_pistol: '/sounds/shoot_pistol.mp3', shoot_rifle: '/sounds/shoot_rifle.mp3', reload: '/sounds/reload.mp3',
+  hurt: '/sounds/hurt.mp3', flashlight: '/sounds/flashlight.mp3', funny1: '/sounds/funny1.mp3', funny2: '/sounds/funny2.mp3',
 };
 let audioUnlocked = false;
 function unlockAudio() {

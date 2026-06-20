@@ -143,7 +143,7 @@ export class Player {
 
   // Toggle on a fresh press, then park the spotlight at the eyes aimed forward.
   _aimFlashlight(input) {
-    if (input.flashlight && !this._flashPrev) this.flashOn = !this.flashOn;
+    if (input.flashlight && !this._flashPrev) { this.flashOn = !this.flashOn; this.audio?.flashlightClick?.(); }
     this._flashPrev = !!input.flashlight;
     this.flashlight.position.copy(this.camera.position);
     this.flashTarget.position.copy(this.camera.position)
@@ -162,6 +162,7 @@ export class Player {
   takeDamage(amount, point, dir) {
     if (this.downed) return;
     this.health = Math.max(0, this.health - amount);
+    if (this.health > 0) this.audio?.hurt?.(); // non-fatal hit (the downing hit gets the "down" sound)
     this._hitFlash = 0.12;
     this.hurtFlash = 1;
     this._shake = 1;

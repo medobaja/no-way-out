@@ -117,6 +117,7 @@ export class Mimic {
     this.trueForm.visible = true;
     this.ctx.audio?.sting?.();
     this.ctx.audio?.growl?.();
+    this.ctx.audio?.funny?.(); // the impostor "gotcha" moment
   }
 
   update(dt, players) {

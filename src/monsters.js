@@ -148,6 +148,7 @@ class Monster {
     this.ctx.audio?.monsterDie?.();
     this.ctx.audio?.killConfirm?.(); // satisfying "kill confirmed" ding
     if (this.type.kind === 'crawler') this.ctx.audio?.killSmall?.(); // the little one gets the joke sound
+    else if (Math.random() < 0.15) this.ctx.audio?.funny?.(); // occasional funny taunt on a kill
     this.ctx.scene.remove(this.group);
   }
 
