@@ -135,8 +135,31 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
   // player + monsters can't walk through them. Filled by addDecorations().
   const propColliders = [];
 
-  // --- Collision: push a circle (x,z,r) out of wall tiles AND solid props. ---
-  function collide(x, z, r) {
+  // Props are SOLID BOXES you can stand on: each collider is an oriented box
+  // { x, z, hx, hz, top, rot }. SUPPORT_STEP is how far below a box top still
+  // counts as landing on it (catches a fast fall without tunneling).
+  const SUPPORT_STEP = 0.55;
+
+  // Push a circle (px,pz,r) out of one oriented box, or null if no overlap.
+  function pushOutBox(px, pz, r, b) {
+    const cs = Math.cos(b.rot), sn = Math.sin(b.rot);
+    const dx = px - b.x, dz = pz - b.z;
+    let lx = cs * dx + sn * dz, lz = -sn * dx + cs * dz; // world -> box-local
+    const qx = Math.max(-b.hx, Math.min(lx, b.hx));
+    const qz = Math.max(-b.hz, Math.min(lz, b.hz));
+    const ox = lx - qx, oz = lz - qz, d2 = ox * ox + oz * oz;
+    if (d2 >= r * r) return null;
+    if (d2 > 1e-8) { const d = Math.sqrt(d2); lx = qx + (ox / d) * r; lz = qz + (oz / d) * r; }
+    else { // centre inside — push out the shallow face
+      if (b.hx - Math.abs(lx) < b.hz - Math.abs(lz)) lx = (lx >= 0 ? 1 : -1) * (b.hx + r);
+      else lz = (lz >= 0 ? 1 : -1) * (b.hz + r);
+    }
+    return { x: b.x + cs * lx - sn * lz, z: b.z + sn * lx + cs * lz }; // box-local -> world
+  }
+
+  // --- Collision: push a circle (x,z,r) whose feet are at feetY out of wall tiles
+  //     AND any prop box whose TOP is above the feet (so you can walk on top). ---
+  function collide(x, z, r, feetY = 0) {
     for (let iter = 0; iter < 3; iter++) {
       const ci = Math.floor(x / TILE), cj = Math.floor(z / TILE);
       let moved = false;
@@ -162,18 +185,34 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
           moved = true;
         }
       }
-      // Push out of any overlapping prop colliders (solid bodies/desks/chairs).
+      // Prop boxes only block the SIDES when the feet are below the top (otherwise
+      // you're standing on it and can walk freely across the surface).
       for (let k = 0; k < propColliders.length; k++) {
-        const c = propColliders[k];
-        const dx = x - c.x, dz = z - c.z, rr = r + c.r, d2 = dx * dx + dz * dz;
-        if (d2 >= rr * rr) continue;
-        if (d2 > 1e-8) { const d = Math.sqrt(d2); x += (dx / d) * (rr - d); z += (dz / d) * (rr - d); }
-        else { x += rr; }
-        moved = true;
+        const b = propColliders[k];
+        if (feetY >= b.top - 0.05) continue;
+        const res = pushOutBox(x, z, r, b);
+        if (res) { x = res.x; z = res.z; moved = true; }
       }
       if (!moved) break;
     }
     return { x, z };
+  }
+
+  // Height of the surface under a circle at (x,z) with feet at feetY: the top of
+  // the tallest prop box it overlaps (and is standing on/above), else 0 (floor).
+  function groundHeightAt(x, z, r, feetY = 0) {
+    let h = 0;
+    for (let k = 0; k < propColliders.length; k++) {
+      const b = propColliders[k];
+      if (b.top <= h || feetY < b.top - SUPPORT_STEP) continue;
+      const cs = Math.cos(b.rot), sn = Math.sin(b.rot);
+      const dx = x - b.x, dz = z - b.z;
+      const lx = cs * dx + sn * dz, lz = -sn * dx + cs * dz;
+      const ox = lx - Math.max(-b.hx, Math.min(lx, b.hx));
+      const oz = lz - Math.max(-b.hz, Math.min(lz, b.hz));
+      if (ox * ox + oz * oz < r * r) h = b.top;
+    }
+    return h;
   }
 
   // Clear horizontal line of sight between two points? Walks the maze grid from a
@@ -271,7 +310,7 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
   addDecorations({ group, TILE, WALL_H, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint, colliders: propColliders, interactables });
 
   return {
-    group, collide, losClear, randomFloorPoint, spawnPoints, exitPoint, setExitLocked, interactables,
+    group, collide, groundHeightAt, losClear, randomFloorPoint, spawnPoints, exitPoint, setExitLocked, interactables,
     solids: [floor, ceiling, walls],
     bounds: { minX: 0, maxX: worldW, minZ: 0, maxZ: worldD },
     ceilingY: WALL_H,

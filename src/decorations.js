@@ -125,14 +125,16 @@ export function addDecorations(ctx) {
     }
     p.g.position.set(s.x, 0, s.z);
     p.g.rotation.y = Math.random() * Math.PI * 2;
+    let box = p.box;
     if (p.kind === 'barrel' && Math.random() < 0.3) { // knocked onto its side
       p.g.rotation.z = Math.PI / 2; p.g.position.y = 0.27;
+      box = { hx: 0.43, hz: 0.28, top: 0.5 }; // lying down: longer footprint, lower top
     } else { // nothing sits perfectly plumb in an abandoned room
       p.g.rotation.x = (Math.random() - 0.5) * 0.06;
       p.g.rotation.z = (Math.random() - 0.5) * 0.06;
     }
     group.add(p.g);
-    if (colliders && p.cr > 0) colliders.push({ x: s.x, z: s.z, r: p.cr }); // make it solid
+    if (colliders && box) colliders.push({ x: s.x, z: s.z, hx: box.hx, hz: box.hz, top: box.top, rot: p.g.rotation.y }); // solid + standable
   }
 
   // --- Interactive floor props: an old radio and a TV (solid; press E to use) ---
@@ -145,7 +147,7 @@ export function addDecorations(ctx) {
     desc.group.rotation.y = Math.random() * Math.PI * 2;
     desc.x = s.x; desc.z = s.z;
     group.add(desc.group);
-    if (desc.solid && colliders) colliders.push({ x: s.x, z: s.z, r: desc.collideR });
+    if (desc.box && colliders) colliders.push({ x: s.x, z: s.z, hx: desc.box.hx, hz: desc.box.hz, top: desc.box.top, rot: desc.group.rotation.y });
     if (interactables) interactables.push(desc);
   }
 }
@@ -209,16 +211,17 @@ function bake(src) {
   return out;
 }
 
-// Weighted prop picker — variety so rooms feel less same-y. { g, cr, kind, body? }.
+// Weighted prop picker — variety so rooms feel less same-y. Each solid prop carries
+// an oriented-box collider { hx, hz, top } where `top` is the standable surface.
 function pickProp() {
   const r = Math.random();
-  if (r < 0.18) return { g: bake(makeDesk()),    cr: 0.62, kind: 'desk' };
-  if (r < 0.34) return { g: bake(makeChair()),   cr: 0.30, kind: 'chair' };
-  if (r < 0.48) return { g: bake(makeCabinet()), cr: 0.40, kind: 'cabinet' };
-  if (r < 0.62) return { g: bake(makeBoxes()),   cr: 0.42, kind: 'boxes' };
-  if (r < 0.73) return { g: bake(makeBarrel()),  cr: 0.32, kind: 'barrel' };
-  if (r < 0.85) return { g: bake(makeClutter()), cr: 0,    kind: 'clutter' }; // flat trash — walk over it
-  return { g: bake(makeBody()), cr: 0.50, kind: 'body', body: true };         // ~15% corpse
+  if (r < 0.18) return { g: bake(makeDesk()),    kind: 'desk',    box: { hx: 0.66, hz: 0.35, top: 0.77 } };
+  if (r < 0.34) return { g: bake(makeChair()),   kind: 'chair',   box: { hx: 0.24, hz: 0.24, top: 0.55 } };
+  if (r < 0.48) return { g: bake(makeCabinet()), kind: 'cabinet', box: { hx: 0.26, hz: 0.31, top: 1.0 } };
+  if (r < 0.62) return { g: bake(makeBoxes()),   kind: 'boxes',   box: { hx: 0.27, hz: 0.27, top: 0.72 } };
+  if (r < 0.73) return { g: bake(makeBarrel()),  kind: 'barrel',  box: { hx: 0.28, hz: 0.28, top: 0.87 } };
+  if (r < 0.85) return { g: bake(makeClutter()), kind: 'clutter', box: null }; // flat trash — walk over it
+  return { g: bake(makeBody()), kind: 'body', body: true, box: { hx: 0.45, hz: 0.28, top: 0.3 } }; // ~15% corpse
 }
 
 function makeDesk() {

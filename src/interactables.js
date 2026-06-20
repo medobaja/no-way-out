@@ -107,7 +107,7 @@ export function makeRadio() {
 
   let on = false, t = 0;
   return {
-    group: g, radius: 1.9, prompt: 'Press E — radio', solid: true, collideR: 0.32,
+    group: g, radius: 1.9, prompt: 'Press E — radio', box: { hx: 0.22, hz: 0.11, top: 0.27 },
     use(ctx) { on = !on; if (on) ctx.audio?.radio?.(); },
     tick(dt) {
       t += dt;
@@ -143,7 +143,7 @@ export function makeTV() {
 
   let on = false, t = 0;
   return {
-    group: g, radius: 2.0, prompt: 'Press E — TV', solid: true, collideR: 0.36,
+    group: g, radius: 2.0, prompt: 'Press E — TV', box: { hx: 0.31, hz: 0.23, top: 0.56 },
     use(ctx) { on = !on; if (on) ctx.audio?.radio?.(); },
     tick(dt) {
       t += dt;

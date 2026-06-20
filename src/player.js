@@ -281,12 +281,16 @@ export class Player {
     }
     this._jumpPrev = input.jump;
 
-    // --- Gravity + ground check (with landing sound) ---
+    // --- Gravity + ground/prop-top support (with landing sound) ---
     const wasOnGround = this.onGround;
     this.velocityY -= GRAVITY * dt;
     pos.y += this.velocityY * dt;
-    if (pos.y <= EYE_HEIGHT) {
-      pos.y = EYE_HEIGHT;
+    // The ground is the floor, OR the top of a solid prop the player is standing
+    // on / dropping onto (only catch it when not rising, so jumps arc cleanly).
+    let groundY = EYE_HEIGHT;
+    if (this.velocityY <= 0) groundY = EYE_HEIGHT + this.level.groundHeightAt(pos.x, pos.z, RADIUS, pos.y - EYE_HEIGHT);
+    if (pos.y <= groundY) {
+      pos.y = groundY;
       this.velocityY = 0;
       this.onGround = true;
       this.jumpsUsed = 0;
@@ -298,8 +302,8 @@ export class Player {
     if (pos.y > ceil) { pos.y = ceil; if (this.velocityY > 0) this.velocityY = 0; }
     if (!wasOnGround && this.onGround) this.audio?.land();
 
-    // --- Wall collision against the maze grid ---
-    const c = this.level.collide(pos.x, pos.z, RADIUS);
+    // --- Wall + solid-prop collision (feet height decides what blocks vs holds you up) ---
+    const c = this.level.collide(pos.x, pos.z, RADIUS, pos.y - EYE_HEIGHT);
     pos.x = c.x; pos.z = c.z;
 
     // --- Footstep sounds ---
