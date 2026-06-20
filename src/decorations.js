@@ -35,15 +35,23 @@ export function addDecorations(ctx) {
   }
   shuffle(faces);
 
+  // Scale set-dressing with the level size (capped) so bigger mazes aren't
+  // barren but stay light for 3 split-screen views.
+  const area = floorTiles.length;
+  const nGraffiti = Math.min(14, Math.max(7, Math.round(area / 95)));
+  const nWallStain = Math.min(12, Math.max(6, Math.round(area / 120)));
+  const nFloorStain = Math.min(20, Math.max(10, Math.round(area / 75)));
+  const nProps = Math.min(14, Math.max(9, Math.round(area / 110)));
+
   // --- Wall graffiti ---
   let fi = 0;
-  for (let n = 0; n < 7 && fi < faces.length; n++, fi++) {
+  for (let n = 0; n < nGraffiti && fi < faces.length; n++, fi++) {
     const mesh = wallDecal(graffitiTexture(GRAFFITI[n % GRAFFITI.length]), 1.7, 0.9);
     placeOnFace(mesh, faces[fi], TILE, 1.5 + (Math.random() - 0.5) * 0.7);
     group.add(mesh);
   }
   // --- Wall stains (blood / water) ---
-  for (let n = 0; n < 6 && fi < faces.length; n++, fi++) {
+  for (let n = 0; n < nWallStain && fi < faces.length; n++, fi++) {
     const mesh = wallDecal(stainTexture(Math.random() < 0.6 ? 'blood' : 'water'), 1.2 + Math.random(), 1.6 + Math.random());
     placeOnFace(mesh, faces[fi], TILE, 1.1 + Math.random() * 1.3);
     group.add(mesh);
@@ -58,14 +66,14 @@ export function addDecorations(ctx) {
     return { x: c.x + (Math.random() - 0.5) * 0.6, z: c.z + (Math.random() - 0.5) * 0.6 };
   };
 
-  for (let n = 0; n < 10 && ti < tiles.length; n++) {
+  for (let n = 0; n < nFloorStain && ti < tiles.length; n++) {
     const s = tileSpot();
     const mesh = floorDecal(stainTexture(Math.random() < 0.55 ? 'blood' : 'water'), 1.5 + Math.random());
     mesh.position.set(s.x, 0.02, s.z);
     mesh.rotation.z = Math.random() * Math.PI;
     group.add(mesh);
   }
-  for (let n = 0; n < 9 && ti < tiles.length; n++) {
+  for (let n = 0; n < nProps && ti < tiles.length; n++) {
     const s = tileSpot();
     const r = Math.random();
     let prop, cr; // cr = collision radius

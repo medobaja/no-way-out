@@ -9,16 +9,17 @@ import { addDecorations } from './decorations.js';
 
 const TILE = 2;        // metres per tile
 const WALL_H = 4.5;    // wall + ceiling height (enclosed, but tall enough for a double jump)
-const ROOM = 6;        // floor tiles across each room — big, open Level-0 halls
+const ROOM = 8;        // floor tiles across each room (16 m) — big, wide Level-0 halls
 const STEP = ROOM + 1; // room + 1 wall tile between rooms
 
 const randInt = (n) => Math.floor(Math.random() * n);
 
 export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
-  // Fewer but MUCH bigger rooms (open halls). Map the old room count (~6–9) down
-  // to a 3–4 grid of large rooms so the level stays a sane size for 3 views.
-  const ROOMS_X = Math.max(2, Math.min(4, Math.round(roomsX / 2)));
-  const ROOMS_Z = Math.max(2, Math.min(4, Math.round(roomsZ / 2)));
+  // Big, wide open rooms in a grid that grows with the stage (3x3 up to 5x5).
+  // Walls + pillars are instanced (one draw call each) and short fog hides far
+  // distance, so even the large grids stay smooth across 3 split-screen views.
+  const ROOMS_X = Math.max(3, Math.min(5, roomsX - 3));
+  const ROOMS_Z = Math.max(3, Math.min(5, roomsZ - 3));
   const cols = ROOMS_X * STEP + 1;
   const rows = ROOMS_Z * STEP + 1;
   const grid = Array.from({ length: rows }, () => new Array(cols).fill(1)); // start solid
@@ -76,10 +77,12 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
   //     Level-0 look. Each pillar is just an isolated solid tile (it renders as a
   //     floor-to-ceiling square column and collides like any other wall). ---
   const exitI = roomOrigin(0, 0).i + 1, exitJ = roomOrigin(0, 0).j + 1;
+  const spawnRoomX = Math.floor(ROOMS_X / 2), spawnRoomZ = Math.floor(ROOMS_Z / 2);
   const pillarOffs = [];
-  for (let a = 1; a < ROOM - 1; a += 3) pillarOffs.push(a); // ROOM=6 → [1, 4]
+  for (let a = 1; a < ROOM; a += 3) pillarOffs.push(a); // ROOM=8 → [1, 4, 7] (3×3 grid per room)
   for (let rz = 0; rz < ROOMS_Z; rz++) {
     for (let rx = 0; rx < ROOMS_X; rx++) {
+      if (rx === spawnRoomX && rz === spawnRoomZ) continue; // keep the spawn room open + clear
       const o = roomOrigin(rx, rz);
       for (const di of pillarOffs) for (const dj of pillarOffs) {
         const i = o.i + di, j = o.j + dj;
@@ -181,7 +184,10 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
   //     a few are "dead" (dark). The scene ambient does the actual lighting, so
   //     we stay within the "few real-time lights" budget. ---
   const panelCells = [];
-  for (let j = 2; j < rows; j += 3) for (let i = 2; i < cols; i += 3) {
+  // Start at 4 (not 2): with ROOM=8/STEP=9 a step-3 grid from 2 lands exactly on
+  // the pillar columns, so panels would all be culled. Phase 4 falls on the open
+  // floor lanes between pillars instead.
+  for (let j = 4; j < rows; j += 3) for (let i = 4; i < cols; i += 3) {
     if (grid[j][i] === 0) panelCells.push([i, j]); // only over open floor
   }
   const panelGeo = new THREE.PlaneGeometry(1.7, 0.7);
