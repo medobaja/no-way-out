@@ -78,25 +78,30 @@ class Monster {
           this.group.add(leg);
         }
       }
-    } else { // wanderer
-      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 0.95, 6, 12), this.bodyMat);
-      body.position.y = 0.9;
-      body.userData.target = this;
-      this.group.add(body);
-      this.hitMesh = body;
-      this.bodyY = 0.9;
-
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), this.bodyMat);
-      head.position.set(0, 1.55, 0.05);
-      this.group.add(head);
-
-      const eyeL = eye(); eyeL.position.set(-0.1, 1.57, -0.2);
-      const eyeR = eye(); eyeR.position.set(0.1, 1.57, -0.2);
-      this.group.add(eyeL, eyeR);
-
+    } else { // wanderer — a tall, spindly "lamp-head" entity (dark, with a glowing head)
+      this.bodyMat = new THREE.MeshStandardMaterial({ color: 0x0c0a10, roughness: 0.95 }); // dark silhouette
+      // Thin central body — also the hit target.
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 1.05, 6, 10), this.bodyMat);
+      body.position.y = 1.35; body.userData.target = this;
+      this.group.add(body); this.hitMesh = body; this.bodyY = 1.35;
+      // Dark neck + glowing lamp head.
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 0.42, 8), this.bodyMat);
+      neck.position.y = 1.98; this.group.add(neck);
+      this._lampMat = new THREE.MeshStandardMaterial({ color: 0xfff2c4, emissive: 0xffe09a, emissiveIntensity: 2.4, roughness: 0.4 });
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 12), this._lampMat);
+      lamp.position.y = 2.22; this.group.add(lamp);
+      // Long spindly legs splayed out to the floor (spider stance).
+      const legGeo = new THREE.CapsuleGeometry(0.05, 1.5, 4, 6);
+      for (const [sx, sz, rz, rx] of [[-1, 1, 0.5, -0.4], [1, 1, -0.5, -0.4], [-1, -1, 0.5, 0.4], [1, -1, -0.5, 0.4]]) {
+        const leg = new THREE.Mesh(legGeo, this.bodyMat);
+        leg.position.set(sx * 0.4, 0.78, sz * 0.28);
+        leg.rotation.z = rz; leg.rotation.x = rx;
+        this.group.add(leg);
+      }
+      // A pair of thin dangling arms.
       for (const sx of [-1, 1]) {
-        const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.7, 4, 8), this.bodyMat);
-        arm.position.set(sx * 0.5, 0.95, 0);
+        const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.9, 4, 6), this.bodyMat);
+        arm.position.set(sx * 0.24, 1.2, 0.05); arm.rotation.z = sx * 0.2;
         this.group.add(arm);
       }
     }
@@ -210,6 +215,9 @@ class Monster {
     // Subtle bob while active.
     this._bob += dt * (this.state === 'patrol' ? 4 : 8);
     this.group.position.y = Math.abs(Math.sin(this._bob)) * (t.kind === 'crawler' ? 0.04 : 0.08);
+
+    // Lamp-head glow: gentle pulse with the odd flicker (cheap, no real light).
+    if (this._lampMat) this._lampMat.emissiveIntensity = 2.0 + Math.sin(this._bob * 2.4) * 0.5 - (Math.random() < 0.05 ? 1.3 : 0);
 
     // Knockback from being shot (decays quickly, stays in the room).
     if (this._knockVel.x !== 0 || this._knockVel.z !== 0) {
