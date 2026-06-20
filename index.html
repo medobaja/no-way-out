@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>No Way Out</title>
+    <style>
+      :root { color-scheme: dark; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
+      #app { position: fixed; inset: 0; }
+      canvas { display: block; }
+      .hidden { display: none !important; }
+
+      /* ===== Gameplay HUD ===== */
+      #crosshairs { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+      .crosshair {
+        position: fixed; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+        background: rgba(255, 255, 255, 0.85); border-radius: 50%;
+      }
+      #vignettes { position: fixed; inset: 0; pointer-events: none; z-index: 4; }
+      .vignette {
+        position: fixed; pointer-events: none; opacity: 0;
+        background: radial-gradient(ellipse at center, rgba(170, 0, 0, 0) 42%, rgba(170, 0, 0, 0.85) 100%);
+      }
+      #prompts { position: fixed; inset: 0; pointer-events: none; z-index: 6; }
+      .reviveprompt {
+        position: fixed; transform: translate(-50%, -50%);
+        font: 600 15px system-ui, sans-serif; color: #fff;
+        background: rgba(0, 0, 0, 0.6); border: 1px solid rgba(255, 255, 255, 0.25);
+        padding: 8px 14px; border-radius: 8px; white-space: nowrap;
+      }
+      #sharedPanel {
+        position: fixed; z-index: 6; display: none;
+        align-items: center; justify-content: center; text-align: center;
+        background: rgba(18, 17, 10, 0.9); border: 1px solid rgba(216, 207, 134, 0.25);
+        color: #cfc792; font-size: 14px; line-height: 1.7;
+      }
+      #sharedPanel .sub { opacity: 0.6; font-size: 12px; }
+      #debug {
+        position: fixed; top: 10px; left: 10px; z-index: 8;
+        font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px;
+        color: #cfe8a0; background: rgba(0, 0, 0, 0.55);
+        padding: 8px 10px; border-radius: 6px;
+        white-space: pre; line-height: 1.45; pointer-events: none;
+      }
+      #stagebanner {
+        position: fixed; top: 13%; left: 50%; transform: translateX(-50%); z-index: 9;
+        font: 800 30px system-ui, sans-serif; letter-spacing: 4px; color: #ffe8a0;
+        background: rgba(0, 0, 0, 0.5); padding: 10px 26px; border-radius: 10px;
+        text-shadow: 0 0 16px rgba(0, 0, 0, 0.8); pointer-events: none; white-space: nowrap;
+      }
+      #stagebanner.hidden { display: none; }
+      #objective {
+        position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 7;
+        font: 600 15px system-ui, sans-serif; color: #ffe6a0; letter-spacing: 0.5px;
+        background: rgba(0, 0, 0, 0.55); padding: 7px 16px; border-radius: 8px;
+        border: 1px solid rgba(216, 207, 134, 0.25); pointer-events: none; white-space: nowrap;
+        text-shadow: 0 0 8px rgba(0, 0, 0, 0.8);
+      }
+
+      /* ===== Per-view HUD (health, minimap, objective, waypoint, weapon) ===== */
+      #huds { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+      .hud { position: absolute; overflow: hidden; font-family: system-ui, sans-serif; }
+      .hud-obj {
+        position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+        max-width: 90%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        font: 700 15px system-ui, sans-serif; color: #ffe6a0; letter-spacing: 0.4px;
+        background: rgba(0,0,0,0.55); border: 1px solid rgba(216,207,134,0.3);
+        padding: 6px 16px; border-radius: 8px; text-shadow: 0 0 8px rgba(0,0,0,0.85);
+      }
+      .hud-obj.unlocked { color: #8dffab; border-color: rgba(90,255,140,0.45); background: rgba(6,26,12,0.6); }
+      .hud-map {
+        position: absolute; top: 10px; right: 10px; display: block;
+        border: 1px solid rgba(216,207,134,0.3); border-radius: 8px;
+        background: rgba(4,5,3,0.6); box-shadow: 0 0 14px rgba(0,0,0,0.6);
+      }
+      .hud-bl { position: absolute; left: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
+      .hud-mate { display: flex; align-items: center; gap: 6px; font: 700 12px system-ui; color: #d2cba8; }
+      .hud-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; box-shadow: 0 0 4px rgba(0,0,0,0.6); }
+      .hud-bar { width: 96px; height: 8px; border-radius: 5px; background: rgba(255,255,255,0.13); overflow: hidden; }
+      .hud-bar > i { display: block; height: 100%; width: 100%; background: #36d158; transition: width 0.12s linear, background 0.2s; }
+      .hud-mate .st { color: #ff5a5a; font-weight: 800; letter-spacing: 1px; }
+      .hud-hp { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+      .hud-hp .lbl { font: 800 13px system-ui; color: #d2cba8; letter-spacing: 1.5px; }
+      .hud-hp .hud-bar { width: 200px; height: 15px; border-radius: 7px; }
+      .hud-weap { position: absolute; right: 14px; bottom: 12px; text-align: right; }
+      .hud-weap .wn { font: 700 20px system-ui; color: #ece0b6; text-shadow: 0 0 8px rgba(0,0,0,0.85); }
+      .hud-weap .ammo { font: 600 12px system-ui; color: #9a8e64; letter-spacing: 0.5px; }
+      .hud-wp { position: absolute; transform: translate(-50%,-50%); text-align: center; }
+      .hud-wp .lbl { font: 700 13px system-ui; color: #b6ffc8; text-shadow: 0 0 6px rgba(0,0,0,0.95); white-space: nowrap; }
+      .hud-wp .dia { width: 13px; height: 13px; margin: 3px auto 0; background: #38e06a; transform: rotate(45deg); box-shadow: 0 0 10px rgba(56,224,106,0.85); }
+      .hud-dmg { position: absolute; inset: 0; overflow: hidden; }
+      .dmg { position: absolute; transform: translate(-50%,-50%); font: 800 21px system-ui; white-space: nowrap; }
+      .dmg.dealt { color: #ffe06a; text-shadow: 0 1px 0 #000, 0 0 7px rgba(0,0,0,0.9); }
+      .dmg.taken { color: #ff6a6a; text-shadow: 0 1px 0 #000, 0 0 7px rgba(0,0,0,0.9); }
+      /* compact for small (3-player) views */
+      .hud.small .hud-obj { font-size: 12px; padding: 4px 10px; top: 8px; }
+      .hud.small .hud-hp .hud-bar { width: 140px; height: 12px; }
+      .hud.small .hud-weap .wn { font-size: 15px; }
+      .hud.small .hud-bl { left: 8px; bottom: 8px; }
+      .hud.small .hud-map { top: 7px; right: 7px; }
+
+      /* ===== End screens (game over / win) ===== */
+      .endscreen {
+        position: fixed; inset: 0; z-index: 12;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+        text-align: center; user-select: none;
+      }
+      .endscreen h1 { font-size: 54px; letter-spacing: 8px; font-weight: 800; }
+      .endscreen p { font-size: 18px; opacity: 0.85; }
+      .endscreen .row { display: flex; gap: 14px; margin-top: 8px; }
+      .endscreen button {
+        font: 700 18px system-ui; border: none; padding: 13px 26px; border-radius: 10px; cursor: pointer;
+        transition: transform 0.1s, filter 0.15s;
+      }
+      .endscreen button:hover { transform: translateY(-2px); filter: brightness(1.12); }
+      #gameover { color: #f0c0c0; background: radial-gradient(ellipse at center, rgba(60, 10, 10, 0.88), rgba(0, 0, 0, 0.97)); }
+      #gameover h1 { color: #ff5a5a; text-shadow: 0 0 22px rgba(255, 60, 60, 0.5); }
+      #gameover button { color: #2a0a0a; background: #e8a0a0; }
+      #win { color: #bfe8c0; background: radial-gradient(ellipse at center, rgba(10, 50, 20, 0.9), rgba(0, 0, 0, 0.97)); }
+      #win h1 { color: #5aff8c; text-shadow: 0 0 22px rgba(60, 255, 120, 0.5); }
+      #win button { color: #08220e; background: #a0e8b0; }
+      .endscreen .ghost { background: rgba(255,255,255,0.08); color: #e8dcb0; border: 1px solid rgba(255,255,255,0.25); }
+
+      /* ===== Title screen + menu ===== */
+      #menuvignette {
+        position: fixed; inset: 0; z-index: 9; pointer-events: none;
+        background: radial-gradient(ellipse 75% 65% at 50% 42%, rgba(0,0,0,0) 0%, rgba(0,0,0,0.5) 52%, rgba(0,0,0,0.92) 100%);
+      }
+      .screen {
+        position: fixed; inset: 0; z-index: 10;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        color: #e8dcb0; text-align: center; user-select: none;
+      }
+      .screen.hidden { display: none; }
+
+      /* Title with red echo + blood drips */
+      #title { position: relative; line-height: 0.9; margin-bottom: 6px; }
+      #title .layer {
+        font-family: 'Arial Black', 'Impact', system-ui, sans-serif; font-weight: 900;
+        letter-spacing: 10px; font-size: clamp(46px, 9vw, 128px);
+      }
+      #title .echo { position: absolute; inset: 0; color: #6e1212; transform: translate(6px, 7px); filter: blur(1px); opacity: 0.85; }
+      #title .main {
+        position: relative; color: #cda94c;
+        text-shadow: 0 2px 0 #5a4416, 0 0 1px #2a2008, 0 3px 10px rgba(0,0,0,0.8);
+      }
+      .drip { position: absolute; bottom: -6px; width: 5px; border-radius: 0 0 4px 4px;
+        background: linear-gradient(#7a1010, rgba(122,16,16,0)); }
+      .drip.d1 { left: 26%; height: 34px; }
+      .drip.d2 { left: 62%; height: 22px; }
+      .drip.d3 { left: 78%; height: 40px; }
+      #tagline { font: italic 500 clamp(14px, 1.9vw, 22px) Georgia, serif; color: #b99b6a; letter-spacing: 1px; margin-top: 18px; opacity: 0.9; }
+
+      /* Menu list */
+      #mainmenu { margin-top: 46px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+      .menuitem {
+        position: relative; font: 800 clamp(19px, 2.5vw, 32px) 'Arial Black', Impact, system-ui, sans-serif;
+        letter-spacing: 3px; color: #877c5a; cursor: pointer; padding: 4px 48px; transition: color 0.12s, text-shadow 0.12s;
+      }
+      .menuitem.selected { color: #f0d889; text-shadow: 0 0 16px rgba(240, 200, 90, 0.45); }
+      .menuitem.selected::before { content: '‹'; position: absolute; left: 14px; color: #ff3b3b; text-shadow: 0 0 10px rgba(255,40,40,0.6); }
+      .menuitem.selected::after { content: '›'; position: absolute; right: 14px; color: #ff3b3b; text-shadow: 0 0 10px rgba(255,40,40,0.6); }
+
+      #menuhint {
+        position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); z-index: 10;
+        font-size: 14px; color: #a89a6c; letter-spacing: 1.5px; animation: pulse 2s ease-in-out infinite;
+      }
+      @keyframes pulse { 0%,100% { opacity: 0.4; } 50% { opacity: 0.95; } }
+      #version { position: fixed; bottom: 12px; right: 16px; z-index: 10; font-size: 12px; color: #6a6248; letter-spacing: 1px; }
+
+      /* Sub-screen panels (how to play / credits / lobby / pause) */
+      .panel {
+        background: rgba(8, 7, 5, 0.82); border: 1px solid rgba(216, 207, 134, 0.22);
+        border-radius: 14px; padding: 30px 40px; max-width: 760px; backdrop-filter: blur(2px);
+        box-shadow: 0 0 40px rgba(0, 0, 0, 0.7);
+      }
+      .panel h2 { font: 800 30px 'Arial Black', Impact, system-ui; letter-spacing: 4px; color: #e0c068; margin-bottom: 18px; }
+      .panel .ctrls { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; text-align: left; font-size: 16px; line-height: 1.5; }
+      .panel .ctrls b { color: #f0d889; white-space: nowrap; }
+      .panel .goal { margin-top: 18px; font-size: 16px; line-height: 1.6; color: #cfc18e; }
+      .panel .back { margin-top: 22px; font-size: 14px; color: #a89a6c; letter-spacing: 1px; }
+      .panel p { line-height: 1.7; font-size: 16px; color: #cfc18e; }
+
+      /* ===== Character-select lobby ===== */
+      #lobby { justify-content: center; gap: 0; padding: 14px; }
+      .lobbyhead {
+        font: 800 clamp(20px, 3vw, 30px) 'Arial Black', Impact, system-ui; letter-spacing: 4px;
+        color: #e0c068; margin-bottom: 14px; text-shadow: 0 0 18px rgba(0,0,0,0.85);
+      }
+      .lcount { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+      .lcaption { font: 700 14px system-ui; letter-spacing: 3px; color: #a89a6c; }
+      .lchev {
+        font: 800 28px system-ui; color: #ff3b3b; cursor: pointer; padding: 0 8px; user-select: none;
+        text-shadow: 0 0 10px rgba(255,40,40,0.5); transition: transform 0.1s;
+      }
+      .lchev:hover { transform: scale(1.2); }
+      .lcountval { font: 800 30px 'Arial Black', Impact, system-ui; color: #f0d889; min-width: 32px; text-align: center; }
+
+      .lplayers { display: flex; gap: 16px; justify-content: center; align-items: stretch; flex-wrap: wrap; }
+      .pcard { width: 212px; display: flex; flex-direction: column; gap: 6px; }
+      .pchead {
+        font: 800 16px 'Arial Black', Impact, system-ui; letter-spacing: 2px; text-align: center;
+        padding: 6px; border-radius: 8px; color: #e0c068;
+        background: rgba(10,9,6,0.85); border: 1px solid rgba(216,207,134,0.22);
+      }
+      .ppreview {
+        height: 196px; border-radius: 8px; background: transparent;   /* a window to the live 3D preview */
+        border: 1px solid rgba(216,207,134,0.18); margin-bottom: 4px;
+      }
+      .prow {
+        position: relative; display: flex; align-items: center; justify-content: space-between;
+        padding: 7px 16px; border-radius: 8px; cursor: pointer; transition: background 0.1s;
+        background: rgba(10,9,6,0.82); border: 1px solid rgba(216,207,134,0.12);
+      }
+      .prow .plabel { font: 600 12px system-ui; letter-spacing: 1px; color: #9a8e64; text-transform: uppercase; }
+      .prow .pval { font: 700 15px system-ui; color: #e8dcb0; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .prow .pcolor { width: 30px; height: 16px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.45); }
+      .prow.sel { background: rgba(224,192,104,0.16); border-color: rgba(224,192,104,0.4); }
+      .prow.sel .pval { color: #ffe7a0; }
+      .prow.sel::before { content: '‹'; position: absolute; left: 3px; color: #ff3b3b; font: 800 16px system-ui; }
+      .prow.sel::after  { content: '›'; position: absolute; right: 3px; color: #ff3b3b; font: 800 16px system-ui; }
+      .pinput { text-align: center; font-size: 11px; color: #6f663f; letter-spacing: 1px; margin-top: 2px; }
+
+      .lstart {
+        margin-top: 20px; font: 800 22px 'Arial Black', Impact, system-ui; letter-spacing: 4px;
+        color: #1a1606; background: #e0c068; padding: 11px 44px; border-radius: 10px; cursor: pointer;
+        box-shadow: 0 0 24px rgba(224,192,104,0.4); transition: transform 0.1s, filter 0.12s;
+      }
+      .lstart:hover { transform: translateY(-2px); filter: brightness(1.1); }
+      .lhelp { margin-top: 14px; font-size: 13px; color: #a89a6c; letter-spacing: 1px; }
+
+      /* Pause */
+      #pause { z-index: 12; background: rgba(0, 0, 0, 0.7); }
+      #pause h2 { font: 800 40px 'Arial Black', Impact, system-ui; letter-spacing: 6px; color: #e0c068; margin-bottom: 18px; }
+      #pause .opt { font: 700 22px 'Arial Black', Impact, system-ui; letter-spacing: 2px; color: #877c5a; cursor: pointer; padding: 6px 30px; }
+      #pause .opt.selected { color: #f0d889; }
+      #pause .opt.selected::before { content: '‹ '; color: #ff3b3b; }
+      #pause .opt.selected::after { content: ' ›'; color: #ff3b3b; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <!-- gameplay HUD -->
+    <div id="vignettes"></div>
+    <div id="crosshairs"></div>
+    <div id="prompts"></div>
+    <div id="huds"></div>
+    <div id="sharedPanel"><div>SHARED PANEL<div class="sub">minimap • objective • team status</div></div></div>
+    <div id="debug"></div>
+    <div id="stagebanner" class="hidden"></div>
+    <div id="objective" style="display: none;"></div>
+
+    <!-- title-screen background vignette -->
+    <div id="menuvignette" class="hidden"></div>
+
+    <!-- main menu -->
+    <div id="menu" class="screen">
+      <div id="title">
+        <span class="layer echo">NO WAY OUT</span>
+        <span class="layer main">NO WAY OUT</span>
+        <span class="drip d1"></span><span class="drip d2"></span><span class="drip d3"></span>
+      </div>
+      <div id="tagline">Three went in. The rooms don't let you leave.</div>
+      <div id="mainmenu">
+        <div class="menuitem" data-action="play">Play</div>
+        <div class="menuitem" data-action="howto">How to play</div>
+        <div class="menuitem" data-action="credits">Credits</div>
+        <div class="menuitem" data-action="quit">Quit</div>
+      </div>
+      <div id="menuhint">Press A / Enter to begin</div>
+      <div id="version">v0.1.0</div>
+    </div>
+
+    <!-- how to play -->
+    <div id="howto" class="screen hidden">
+      <div class="panel">
+        <h2>HOW TO PLAY</h2>
+        <div class="ctrls">
+          <b>Move</b><span>WASD / left stick</span>
+          <b>Look</b><span>Mouse · Arrow keys / right stick</span>
+          <b>Run</b><span>Shift / L3</span>
+          <b>Shoot</b><span>Click or R / right trigger</span>
+          <b>Aim (zoom)</b><span>Right-click · hold C / left trigger</span>
+          <b>Flashlight</b><span>L / Y button</span>
+          <b>Swap weapon</b><span>Q / right bumper</span>
+          <b>Jump</b><span>Space / B</span>
+          <b>Revive a teammate</b><span>Hold E / A near them</span>
+        </div>
+        <div class="goal">
+          You're trapped in the Backrooms. Work together: clear each stage's objective
+          (find the keycard, collect the fuses) to unlock the exit, fight off the monsters,
+          revive each other when downed — and escape. No one leaves alone.
+        </div>
+        <div class="back">‹ Back ›  —  Esc / B</div>
+      </div>
+    </div>
+
+    <!-- credits -->
+    <div id="credits" class="screen hidden">
+      <div class="panel">
+        <h2>CREDITS</h2>
+        <p>
+          <b style="color:#e0c068">NO WAY OUT</b><br />
+          A 3-player local split-screen co-op horror game.<br /><br />
+          Built with Three.js · Original Backrooms concept.<br />
+          Design &amp; development: you.
+        </p>
+        <div class="back">‹ Back ›  —  Esc / B</div>
+      </div>
+    </div>
+
+    <!-- character-select lobby (per player: character / sex / color / weapon / name) -->
+    <div id="lobby" class="screen hidden">
+      <div class="lobbyhead">CHOOSE YOUR SURVIVORS</div>
+      <div class="lcount">
+        <span class="lcaption">PLAYERS</span>
+        <span id="lobbyCountDec" class="lchev">‹</span>
+        <span id="lobbyCountVal" class="lcountval">1</span>
+        <span id="lobbyCountInc" class="lchev">›</span>
+      </div>
+      <div id="lobbyPlayers" class="lplayers"></div>
+      <div id="lobbyStart" class="lstart">START</div>
+      <div class="lhelp">↑↓ move · ←→ change · type to rename · Enter / A start · Esc / B back</div>
+    </div>
+
+    <!-- pause -->
+    <div id="pause" class="screen hidden">
+      <h2>PAUSED</h2>
+      <div class="opt" data-action="resume">Resume</div>
+      <div class="opt" data-action="menu">Main Menu</div>
+    </div>
+
+    <!-- end screens -->
+    <div id="gameover" class="endscreen hidden">
+      <h1>ALL DOWN</h1>
+      <p>Your team was overwhelmed.</p>
+      <div class="row">
+        <button id="restartBtn">Restart Stage</button>
+        <button id="gameoverMenuBtn" class="ghost">Main Menu</button>
+      </div>
+    </div>
+
+    <div id="win" class="endscreen hidden">
+      <h1>YOU ESCAPED</h1>
+      <p>Your team made it out alive.</p>
+      <div class="row">
+        <button id="winRestartBtn">Play Again</button>
+        <button id="winMenuBtn" class="ghost">Main Menu</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

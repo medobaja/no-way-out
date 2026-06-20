@@ -1,0 +1,928 @@
+// main.js — builds the world, input, split-screen renderer, players, and the
+// game loop. It also drives the temporary "choose 1/2/3 players" start screen
+// (the full character-select screen comes in Step 9) and lays out the per-view
+// crosshairs and the 3-player shared panel.
+import * as THREE from 'three';
+import { createScene, applyMood } from './scene.js';
+import { createLevel } from './level.js';
+import { createMenuScene } from './menu.js';
+import { Player } from './player.js';
+import { buildCharacter, buildWeaponModel } from './characters.js';
+import { Input } from './input.js';
+import { SplitScreen } from './splitscreen.js';
+import { Game } from './game.js';
+import { Effects } from './weapons.js';
+import { MonsterManager } from './monsters.js';
+import { MedkitManager } from './pickups.js';
+import { Audio } from './audio.js';
+import { DemoController } from './demo.js';
+import { STAGES } from './stages.js';
+import { createObjective } from './objectives.js';
+
+// --- Renderer ---
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.getElementById('app').appendChild(renderer.domElement);
+
+// --- World, input, split-screen, loop ---
+const env = createScene();
+const { scene } = env;
+let level = createLevel({ roomsX: STAGES[0].rooms, roomsZ: STAGES[0].rooms, dark: !!STAGES[0].dark });
+scene.add(level.group);
+const input = new Input(renderer.domElement);
+const split = new SplitScreen(renderer);
+const game = new Game(renderer, scene, input, split);
+game.menu = createMenuScene(); // live 3D background for the title screen
+
+// --- Combat world: things shots can hit, hit effects, sound, monsters, medkits ---
+const audio = new Audio();
+const hittables = [...level.solids];                 // walls/floor/ceiling block shots
+const effects = new Effects(scene);
+const monsters = new MonsterManager({ scene, level, hittables, effects, audio, onDamage: registerDamage });
+monsters.maxActive = STAGES[0].monsters;
+const medkits = new MedkitManager({ scene, audio });
+medkits.spawn([level.randomFloorPoint(), level.randomFloorPoint(), level.randomFloorPoint()]);
+game.world = { effects, monsters, medkits, combat: { raycaster: new THREE.Raycaster(), hittables, effects, audio, onHit: registerDamage } };
+game.exitPoint = level.exitPoint;
+
+// --- Character-select options (what each player can pick in the lobby) ---
+const PRESETS = ['detective', 'soldier', 'medic', 'survivor'];
+const PRESET_LABEL = { detective: 'Detective', soldier: 'Soldier', medic: 'Medic', survivor: 'Survivor' };
+const VARIANTS = ['male', 'female'];
+const VARIANT_LABEL = { male: 'Male', female: 'Female' };
+const WEAPONS_LIST = ['pistol', 'rifle'];
+const WEAPON_LABEL = { pistol: 'Pistol', rifle: 'Rifle' };
+const COLORS = [0xff5a4d, 0x4dc3ff, 0x8aff5a, 0xffd24d, 0xc06bff, 0xff8a3a, 0xffffff, 0x35e0d0];
+const NAME_POOL = ['NICK', 'MARA', 'COLE', 'RAVEN', 'JONAH', 'ELLA', 'SAGE', 'VOX', 'REED', 'LENA'];
+const FIELDS = ['character', 'variant', 'color', 'weapon', 'name'];
+const FIELD_LABEL = { character: 'Character', variant: 'Sex', color: 'Color', weapon: 'Weapon', name: 'Name' };
+const wrap = (n, m) => ((n % m) + m) % m;
+const colorHex = (hex) => '#' + new THREE.Color(hex).getHexString();
+
+// Per-slot chosen config (edited live in the lobby; applied on Start).
+const lobbyConfigs = [
+  { presetIdx: 0, variantIdx: 0, colorIdx: 0, weaponIdx: 0, name: 'NICK', nameIdx: 0, cursor: 0, nameTyped: false },
+  { presetIdx: 1, variantIdx: 1, colorIdx: 1, weaponIdx: 1, name: 'MARA', nameIdx: 1, cursor: 0, nameTyped: false },
+  { presetIdx: 2, variantIdx: 0, colorIdx: 2, weaponIdx: 0, name: 'COLE', nameIdx: 2, cursor: 0, nameTyped: false },
+];
+
+// Build the active players fresh from the lobby choices. Old players (from a
+// previous session) are removed + disposed so nothing accumulates.
+const allPlayers = [];
+function buildPlayers(count) {
+  for (const p of allPlayers) {
+    scene.remove(p.body); scene.remove(p.viewModel);
+    scene.remove(p.flashlight); scene.remove(p.flashTarget);
+    disposeObject3D(p.body); disposeObject3D(p.viewModel);
+  }
+  allPlayers.length = 0;
+  hittables.length = 0; hittables.push(...level.solids);
+  for (let i = 0; i < count; i++) {
+    const cfg = lobbyConfigs[i];
+    const p = new Player(level, {
+      preset: PRESETS[cfg.presetIdx], variant: VARIANTS[cfg.variantIdx],
+      color: COLORS[cfg.colorIdx], name: (cfg.name || `P${i + 1}`).slice(0, 10),
+      weapon: WEAPONS_LIST[cfg.weaponIdx], position: level.spawnPoints[i], audio,
+    });
+    if (i > 0) p.demoController = new DemoController(i); // bot for no-controller slots
+    scene.add(p.body);
+    scene.add(p.viewModel); // first-person gun (shown only in this player's own view)
+    scene.add(p.flashlight, p.flashTarget); // per-player flashlight (lights all views)
+    hittables.push(...p.hitMeshes); // players are shootable (friendly fire)
+    allPlayers.push(p);
+  }
+  return allPlayers.slice();
+}
+
+// Free GPU memory for a discarded subtree (geometries, materials, textures).
+function disposeObject3D(root) {
+  root.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) {
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      ms.forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
+    }
+  });
+}
+
+// --- DOM references ---
+const crosshairsEl = document.getElementById('crosshairs');
+const vignettesEl  = document.getElementById('vignettes');
+const promptsEl    = document.getElementById('prompts');
+const sharedPanelEl = document.getElementById('sharedPanel');
+const debugEl      = document.getElementById('debug');
+const objectiveEl  = document.getElementById('objective');
+const stageBannerEl = document.getElementById('stagebanner');
+const menuVignetteEl = document.getElementById('menuvignette');
+const menuHintEl   = document.getElementById('menuhint');
+const screens = {
+  menu: document.getElementById('menu'),
+  howto: document.getElementById('howto'),
+  credits: document.getElementById('credits'),
+  lobby: document.getElementById('lobby'),
+  pause: document.getElementById('pause'),
+};
+const gameOverEl   = document.getElementById('gameover');
+const winEl        = document.getElementById('win');
+const restartBtn   = document.getElementById('restartBtn');
+const winRestartBtn = document.getElementById('winRestartBtn');
+const gameoverMenuBtn = document.getElementById('gameoverMenuBtn');
+const winMenuBtn   = document.getElementById('winMenuBtn');
+const lobbyPlayersEl = document.getElementById('lobbyPlayers');
+const lobbyCountValEl = document.getElementById('lobbyCountVal');
+const lobbyStartEl = document.getElementById('lobbyStart');
+const lobbyCountDecEl = document.getElementById('lobbyCountDec');
+const lobbyCountIncEl = document.getElementById('lobbyCountInc');
+
+let started = false;
+let viewVignettes = []; // one red hurt-vignette div per player view
+let viewPrompts = [];   // one "Hold E to revive" div per player view
+
+// --- Per-view HUD state (health bar, minimap, objective, waypoint, weapon) ---
+const hudsEl = document.getElementById('huds');
+let hudViews = [];           // one HUD element-bundle per active view
+const floatingNumbers = [];  // active floating damage numbers (dealt + taken)
+const _vp = new THREE.Vector3(), _vc = new THREE.Vector3(), _vex = new THREE.Vector3();
+
+// Position a crosshair at the centre of each view, a red hurt-vignette + revive
+// prompt over each view, and the shared panel in the bottom-right cell (3-player
+// mode only). DOM uses a top-left origin, so we flip the y coming from the
+// split-screen layout (which is bottom-left origin).
+function updateOverlays(count) {
+  const W = window.innerWidth, H = window.innerHeight;
+  const { views, shared } = split.layout(count, W, H);
+
+  crosshairsEl.innerHTML = '';
+  vignettesEl.innerHTML = ''; viewVignettes = [];
+  promptsEl.innerHTML = ''; viewPrompts = [];
+  views.forEach((v) => {
+    const top = H - (v.y + v.h); // top-left origin
+
+    const dot = document.createElement('div');
+    dot.className = 'crosshair';
+    dot.style.left = (v.x + v.w / 2) + 'px';
+    dot.style.top = (H - (v.y + v.h / 2)) + 'px';
+    crosshairsEl.appendChild(dot);
+
+    const vig = document.createElement('div');
+    vig.className = 'vignette';
+    vig.style.left = v.x + 'px'; vig.style.top = top + 'px';
+    vig.style.width = v.w + 'px'; vig.style.height = v.h + 'px';
+    vignettesEl.appendChild(vig); viewVignettes.push(vig);
+
+    const pr = document.createElement('div');
+    pr.className = 'reviveprompt';
+    pr.style.left = (v.x + v.w / 2) + 'px';
+    pr.style.top = (top + v.h * 0.74) + 'px';
+    pr.style.display = 'none';
+    promptsEl.appendChild(pr); viewPrompts.push(pr);
+  });
+
+  if (shared) {
+    sharedPanelEl.style.display = 'flex';
+    sharedPanelEl.style.left = shared.x + 'px';
+    sharedPanelEl.style.top = (H - (shared.y + shared.h)) + 'px';
+    sharedPanelEl.style.width = shared.w + 'px';
+    sharedPanelEl.style.height = shared.h + 'px';
+  } else {
+    sharedPanelEl.style.display = 'none';
+  }
+
+  buildHuds(views, H);
+}
+
+// ===== Per-view HUD =====
+// Build one HUD overlay per view (objective banner, minimap, health + teammate
+// status, weapon/ammo, exit waypoint, and a floating-damage layer). Rebuilt only
+// on start/resize; values are refreshed every frame in updateHuds().
+function buildHuds(views, H) {
+  hudsEl.innerHTML = '';
+  for (const f of floatingNumbers) f.el = null;
+  floatingNumbers.length = 0;
+  hudViews = views.map((v) => {
+    const small = v.h < 430;
+    const root = document.createElement('div');
+    root.className = 'hud' + (small ? ' small' : '');
+    root.style.left = v.x + 'px';
+    root.style.top = (H - (v.y + v.h)) + 'px'; // bottom-left origin → top-left
+    root.style.width = v.w + 'px';
+    root.style.height = v.h + 'px';
+
+    // Objective banner (top)
+    const obj = document.createElement('div'); obj.className = 'hud-obj'; root.appendChild(obj);
+
+    // Minimap canvas (top-right)
+    const mapSize = Math.round(Math.min(150, Math.max(86, v.w * 0.2)));
+    const map = document.createElement('canvas'); map.className = 'hud-map';
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    map.width = mapSize * dpr; map.height = mapSize * dpr;
+    map.style.width = mapSize + 'px'; map.style.height = mapSize + 'px';
+    const mctx = map.getContext('2d'); mctx.scale(dpr, dpr);
+    root.appendChild(map);
+
+    // Bottom-left: teammate rows + own HP bar
+    const bl = document.createElement('div'); bl.className = 'hud-bl';
+    const mates = document.createElement('div'); // teammate rows go here
+    const hp = document.createElement('div'); hp.className = 'hud-hp';
+    hp.innerHTML = '<span class="lbl">HP</span><div class="hud-bar"><i></i></div>';
+    bl.appendChild(mates); bl.appendChild(hp); root.appendChild(bl);
+
+    // Bottom-right: weapon + ammo
+    const weap = document.createElement('div'); weap.className = 'hud-weap';
+    weap.innerHTML = '<div class="wn"></div><div class="ammo">&#8734; unlimited</div>';
+    root.appendChild(weap);
+
+    // Exit waypoint marker (shown only once the exit is unlocked)
+    const wp = document.createElement('div'); wp.className = 'hud-wp';
+    wp.innerHTML = '<div class="lbl"></div><div class="dia"></div>';
+    wp.style.display = 'none'; root.appendChild(wp);
+
+    // Floating-damage layer
+    const dmg = document.createElement('div'); dmg.className = 'hud-dmg'; root.appendChild(dmg);
+
+    hudsEl.appendChild(root);
+    return {
+      root, w: v.w, h: v.h, mapSize,
+      obj, map, mctx, mates, hpFill: hp.querySelector('i'),
+      weapName: weap.querySelector('.wn'), wp, wpLbl: wp.querySelector('.lbl'), dmg,
+      mateRows: [], // rebuilt lazily to match the other players
+    };
+  });
+}
+
+// Green > amber > red as health drops.
+const hpColor = (frac) => (frac > 0.5 ? '#36d158' : frac > 0.25 ? '#e0a92e' : '#e0392e');
+
+// Refresh every HUD's live values once per frame.
+function updateHuds(dt) {
+  const players = game.players;
+  const unlocked = game.exitUnlocked;
+  const objText = game.world.objective ? game.world.objective.hintText() : '';
+  const ex = game.exitPoint;
+
+  for (let i = 0; i < hudViews.length; i++) {
+    const hud = hudViews[i], p = players[i];
+    if (!hud || !p) continue;
+
+    hud.obj.textContent = objText;
+    hud.obj.classList.toggle('unlocked', unlocked);
+
+    const frac = Math.max(0, p.health) / p.maxHealth;
+    hud.hpFill.style.width = (frac * 100) + '%';
+    hud.hpFill.style.background = p.downed ? '#7a1e1e' : hpColor(frac);
+
+    updateMateRows(hud, players, i);
+    hud.weapName.textContent = p.weapons.current.name;
+    drawMinimap(hud, players, i, ex, unlocked);
+
+    // Exit waypoint — only once the objective is solved.
+    if (unlocked && ex) {
+      _vex.set(ex.x, 1.4, ex.z);
+      const pr = projectToView(_vex, p.camera, hud.w, hud.h);
+      const dist = Math.round(Math.hypot(p.body.position.x - ex.x, p.body.position.z - ex.z));
+      hud.wp.style.display = 'block';
+      // Keep the label fully on-screen when the marker clamps to an edge.
+      hud.wp.style.left = Math.min(hud.w - 56, Math.max(56, pr.x)) + 'px';
+      hud.wp.style.top = Math.min(hud.h - 24, Math.max(24, pr.y)) + 'px';
+      hud.wpLbl.textContent = `Exit · ${dist}m`;
+    } else {
+      hud.wp.style.display = 'none';
+    }
+  }
+
+  // Floating damage numbers rise + fade, anchored to their world hit point.
+  for (let k = floatingNumbers.length - 1; k >= 0; k--) {
+    const f = floatingNumbers[k];
+    f.age += dt;
+    const hud = hudViews[f.vi];
+    if (!hud || f.age >= f.life || game.players[f.vi] !== f.player) {
+      if (f.el) f.el.remove();
+      floatingNumbers.splice(k, 1);
+      continue;
+    }
+    const pr = projectToView(f.world, f.player.camera, hud.w, hud.h);
+    if (pr.behind) { f.el.style.display = 'none'; continue; }
+    f.el.style.display = '';
+    f.el.style.left = pr.x + 'px';
+    f.el.style.top = (pr.y - f.age * 38) + 'px';
+    f.el.style.opacity = (1 - f.age / f.life).toFixed(2);
+  }
+}
+
+// Build the teammate rows once (when the roster changes), then refresh values.
+function updateMateRows(hud, players, selfIdx) {
+  const others = [];
+  for (let j = 0; j < players.length; j++) if (j !== selfIdx) others.push(j);
+  if (hud.mateRows.length !== others.length) {
+    hud.mates.innerHTML = '';
+    hud.mateRows = others.map((j) => {
+      const row = document.createElement('div'); row.className = 'hud-mate';
+      row.innerHTML = `<span class="hud-dot"></span><span class="nm">P${j + 1}</span>` +
+        `<div class="hud-bar"><i></i></div><span class="st"></span>`;
+      hud.mates.appendChild(row);
+      return { j, dot: row.querySelector('.hud-dot'), fill: row.querySelector('i'), st: row.querySelector('.st') };
+    });
+  }
+  for (const r of hud.mateRows) {
+    const q = players[r.j];
+    r.dot.style.background = colorHex(q.color);
+    const frac = Math.max(0, q.health) / q.maxHealth;
+    r.fill.style.width = (frac * 100) + '%';
+    r.fill.style.background = q.downed ? '#7a1e1e' : hpColor(frac);
+    r.st.textContent = q.downed ? 'down' : '';
+  }
+}
+
+// Top-down minimap: maze bounds, the exit, this player (facing arrow) + mates.
+function drawMinimap(hud, players, selfIdx, ex, unlocked) {
+  const c = hud.mctx, S = hud.mapSize, b = level.bounds, pad = 9;
+  c.clearRect(0, 0, S, S);
+  const sx = (S - 2 * pad) / Math.max(1, b.maxX - b.minX);
+  const sz = (S - 2 * pad) / Math.max(1, b.maxZ - b.minZ);
+  const mx = (x) => pad + (x - b.minX) * sx;
+  const mz = (z) => pad + (z - b.minZ) * sz;
+
+  // faint 3x3 grid
+  c.strokeStyle = 'rgba(216,207,134,0.14)'; c.lineWidth = 1;
+  for (let g = 1; g < 3; g++) {
+    const gx = pad + ((S - 2 * pad) * g) / 3, gz = pad + ((S - 2 * pad) * g) / 3;
+    c.beginPath(); c.moveTo(gx, pad); c.lineTo(gx, S - pad); c.stroke();
+    c.beginPath(); c.moveTo(pad, gz); c.lineTo(S - pad, gz); c.stroke();
+  }
+
+  const self = players[selfIdx];
+  // guide line self → exit, once unlocked
+  if (ex && unlocked) {
+    c.strokeStyle = 'rgba(90,255,140,0.7)'; c.lineWidth = 1.5; c.setLineDash([3, 3]);
+    c.beginPath(); c.moveTo(mx(self.body.position.x), mz(self.body.position.z)); c.lineTo(mx(ex.x), mz(ex.z)); c.stroke();
+    c.setLineDash([]);
+  }
+  // exit marker "E"
+  if (ex) {
+    c.fillStyle = unlocked ? '#41e06a' : '#ff4a4a';
+    c.font = 'bold 11px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('E', mx(ex.x), mz(ex.z));
+  }
+  // teammates as colored dots
+  for (let j = 0; j < players.length; j++) {
+    if (j === selfIdx) continue;
+    const q = players[j];
+    c.fillStyle = colorHex(q.color); c.globalAlpha = q.downed ? 0.4 : 1;
+    c.beginPath(); c.arc(mx(q.body.position.x), mz(q.body.position.z), 3.2, 0, Math.PI * 2); c.fill();
+    c.globalAlpha = 1;
+  }
+  // self as a facing arrow (forward = (-sin yaw, -cos yaw) in world x,z)
+  const ax = mx(self.body.position.x), az = mz(self.body.position.z);
+  const fx = -Math.sin(self.yaw), fz = -Math.cos(self.yaw);
+  const ang = Math.atan2(fz, fx);
+  c.save(); c.translate(ax, az); c.rotate(ang);
+  c.fillStyle = colorHex(self.color);
+  c.beginPath(); c.moveTo(6, 0); c.lineTo(-4, -4); c.lineTo(-4, 4); c.closePath(); c.fill();
+  c.strokeStyle = 'rgba(0,0,0,0.6)'; c.lineWidth = 1; c.stroke();
+  c.restore();
+}
+
+// Project a world point into a view's local pixels; flag if it's behind the lens.
+function projectToView(world, cam, w, h) {
+  _vc.copy(world).applyMatrix4(cam.matrixWorldInverse); // camera space (looks down -z)
+  const behind = _vc.z >= -0.05;
+  _vp.copy(world).project(cam);
+  let x = (_vp.x * 0.5 + 0.5) * w;
+  let y = (1 - (_vp.y * 0.5 + 0.5)) * h;
+  if (behind) { x = _vc.x > 0 ? w - 14 : 14; y = h - 16; } // park at a bottom edge as a guide
+  x = Math.min(w - 12, Math.max(12, x));
+  y = Math.min(h - 12, Math.max(14, y));
+  return { x, y, behind };
+}
+
+// Damage event sink (wired into weapons + monsters): float "-N" in the relevant
+// player views — dealt (yellow) in the attacker's view, taken (red) in the victim's.
+function registerDamage(info) {
+  if (!info || !info.point) return;
+  const { amount, point, attacker, target } = info;
+  if (attacker && attacker.camera && !attacker.downed) addFloatingNumber(attacker, point, amount, 'dealt');
+  if (target && target.camera) addFloatingNumber(target, point, amount, 'taken');
+}
+
+function addFloatingNumber(player, worldPoint, amount, kind) {
+  const vi = game.players.indexOf(player);
+  if (vi < 0 || !hudViews[vi]) return;
+  const el = document.createElement('div');
+  el.className = 'dmg ' + kind;
+  el.textContent = '-' + Math.round(amount);
+  hudViews[vi].dmg.appendChild(el);
+  floatingNumbers.push({ player, vi, world: worldPoint.clone(), el, age: 0, life: 0.95 });
+}
+
+// ===== Title-screen menu + game state machine =====
+const menuItems = Array.from(screens.menu.querySelectorAll('.menuitem'));
+const pauseOpts = Array.from(screens.pause.querySelectorAll('.opt'));
+let screenState = 'menu'; // 'menu' | 'howto' | 'credits' | 'lobby' | 'pause' | null (playing)
+let menuSel = 0, pauseSel = 0, lobbyCount = 1;
+
+function renderMenuSel() { menuItems.forEach((it, i) => it.classList.toggle('selected', i === menuSel)); }
+function renderPauseSel() { pauseOpts.forEach((it, i) => it.classList.toggle('selected', i === pauseSel)); }
+
+// ---- Character-select lobby ----
+// Each player card carries its OWN focused row, so all players can customise at
+// once: the keyboard drives card 1, and controller N drives card N.
+let lobbyPreviews = []; // a live 3D character preview per visible slot
+
+function setLobbyCount(n) {
+  const c = Math.min(3, Math.max(1, n));
+  if (c === lobbyCount && lobbyPreviews.length) return;
+  lobbyCount = c;
+  rebuildLobbyPanels();
+}
+
+// Rebuild the player cards + their live previews for the current count.
+function rebuildLobbyPanels() {
+  for (const p of lobbyPreviews) if (p.character) disposeObject3D(p.character);
+  lobbyPreviews = [];
+  lobbyPlayersEl.innerHTML = '';
+  for (let s = 0; s < lobbyCount; s++) {
+    if (lobbyConfigs[s].cursor == null) lobbyConfigs[s].cursor = 0;
+    const card = document.createElement('div');
+    card.className = 'pcard'; card.dataset.slot = String(s);
+    card.innerHTML =
+      `<div class="pchead">PLAYER ${s + 1}</div>` +
+      `<div class="ppreview"></div>` +
+      FIELDS.map((f) =>
+        `<div class="prow" data-slot="${s}" data-field="${f}">` +
+        `<span class="plabel">${FIELD_LABEL[f]}</span>` +
+        `<span class="pval ${f === 'color' ? 'pcolor' : ''}"></span></div>`).join('') +
+      `<div class="pinput">${s === 0 ? 'P1: keyboard / pad 1' : 'pad ' + (s + 1)}</div>`;
+    lobbyPlayersEl.appendChild(card);
+    lobbyPreviews.push(makePreview(s, card.querySelector('.ppreview')));
+  }
+  // Mouse: hover focuses a row, click cycles its value.
+  lobbyPlayersEl.querySelectorAll('.prow').forEach((row) => {
+    const s = +row.dataset.slot, f = row.dataset.field;
+    row.addEventListener('mouseenter', () => { lobbyConfigs[s].cursor = FIELDS.indexOf(f); renderLobbyCursors(); });
+    row.addEventListener('click', () => { lobbyConfigs[s].cursor = FIELDS.indexOf(f); changeFieldValue(s, f, 1); });
+  });
+  lobbyCountValEl.textContent = String(lobbyCount);
+  renderLobbyValues();
+  renderLobbyCursors();
+}
+
+// Fill in each card's displayed values (+ colour swatch + head tint).
+function renderLobbyValues() {
+  lobbyPlayersEl.querySelectorAll('.prow').forEach((row) => {
+    const s = +row.dataset.slot, f = row.dataset.field, cfg = lobbyConfigs[s];
+    const val = row.querySelector('.pval');
+    if (f === 'character') val.textContent = PRESET_LABEL[PRESETS[cfg.presetIdx]];
+    else if (f === 'variant') val.textContent = VARIANT_LABEL[VARIANTS[cfg.variantIdx]];
+    else if (f === 'weapon') val.textContent = WEAPON_LABEL[WEAPONS_LIST[cfg.weaponIdx]];
+    else if (f === 'name') val.textContent = cfg.name || '—';
+    else if (f === 'color') val.style.background = colorHex(COLORS[cfg.colorIdx]);
+  });
+  lobbyPlayersEl.querySelectorAll('.pcard').forEach((card) => {
+    const s = +card.dataset.slot;
+    card.querySelector('.pchead').style.color = colorHex(COLORS[lobbyConfigs[s].colorIdx]);
+  });
+}
+
+// Highlight each slot's focused row (every card shows its own cursor).
+function renderLobbyCursors() {
+  lobbyPlayersEl.querySelectorAll('.prow').forEach((row) => {
+    const s = +row.dataset.slot, f = row.dataset.field;
+    row.classList.toggle('sel', FIELDS.indexOf(f) === lobbyConfigs[s].cursor);
+  });
+}
+
+function moveSlotCursor(s, d) {
+  const cfg = lobbyConfigs[s];
+  cfg.cursor = Math.min(FIELDS.length - 1, Math.max(0, cfg.cursor + d));
+  renderLobbyCursors();
+}
+function changeSlotField(s, d) { changeFieldValue(s, FIELDS[lobbyConfigs[s].cursor], d); }
+
+// Change one field's value; rebuild that slot's preview when its look changes.
+function changeFieldValue(s, field, dir) {
+  const cfg = lobbyConfigs[s];
+  if (field === 'character') { cfg.presetIdx = wrap(cfg.presetIdx + dir, PRESETS.length); rebuildPreviewChar(s); }
+  else if (field === 'variant') { cfg.variantIdx = wrap(cfg.variantIdx + dir, VARIANTS.length); rebuildPreviewChar(s); }
+  else if (field === 'color') { cfg.colorIdx = wrap(cfg.colorIdx + dir, COLORS.length); rebuildPreviewChar(s); }
+  else if (field === 'weapon') { cfg.weaponIdx = wrap(cfg.weaponIdx + dir, WEAPONS_LIST.length); rebuildPreviewChar(s); }
+  else if (field === 'name') {
+    cfg.nameIdx = wrap((cfg.nameIdx ?? 0) + dir, NAME_POOL.length);
+    cfg.name = NAME_POOL[cfg.nameIdx]; cfg.nameTyped = false;
+  }
+  renderLobbyValues();
+}
+
+// Keyboard name editing (slot 0 = the keyboard player).
+function typeNameChar(s, ch) {
+  const cfg = lobbyConfigs[s];
+  if (!cfg.nameTyped) { cfg.name = ''; cfg.nameTyped = true; }
+  if (cfg.name.length < 10) cfg.name += ch;
+  renderLobbyValues();
+}
+function backspaceName(s) {
+  const cfg = lobbyConfigs[s];
+  cfg.nameTyped = true; cfg.name = cfg.name.slice(0, -1);
+  renderLobbyValues();
+}
+
+// --- A tiny 3D scene per card: the chosen character on a slow turntable ---
+function makePreview(slot, el) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0d0c09);
+  scene.add(new THREE.HemisphereLight(0xfff1d0, 0x14140e, 1.15));
+  const key = new THREE.DirectionalLight(0xffe9c0, 1.6); key.position.set(1.4, 2.6, 2.2); scene.add(key);
+  const rim = new THREE.DirectionalLight(0x88a0ff, 0.5); rim.position.set(-1.6, 1.6, -1.6); scene.add(rim);
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 50);
+  camera.position.set(0, 1.18, 2.95); camera.lookAt(0, 0.95, 0);
+  const holder = new THREE.Group(); holder.rotation.y = Math.PI; scene.add(holder); // face the camera
+  const prev = { scene, camera, holder, character: null, el, slot };
+  buildPreviewChar(prev);
+  return prev;
+}
+function buildPreviewChar(prev) {
+  if (prev.character) { prev.holder.remove(prev.character); disposeObject3D(prev.character); }
+  const cfg = lobbyConfigs[prev.slot];
+  const ch = buildCharacter({ preset: PRESETS[cfg.presetIdx], variant: VARIANTS[cfg.variantIdx], color: COLORS[cfg.colorIdx] });
+  const wm = buildWeaponModel(WEAPONS_LIST[cfg.weaponIdx]); // show the chosen weapon held
+  wm.position.set(0.16, 1.05, -0.30); ch.add(wm);
+  prev.holder.add(ch); prev.character = ch;
+}
+function rebuildPreviewChar(slot) {
+  const prev = lobbyPreviews.find((p) => p.slot === slot);
+  if (prev) buildPreviewChar(prev);
+}
+
+// Drawn after the menu corridor each frame (only while the lobby is open):
+// render each card's character into that card's preview rect via scissor.
+function renderLobbyPreviews() {
+  if (screenState !== 'lobby' || !lobbyPreviews.length) return;
+  const H = window.innerHeight;
+  for (const prev of lobbyPreviews) {
+    const r = prev.el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) continue;
+    prev.holder.rotation.y += 0.01;
+    const x = Math.floor(r.left), y = Math.floor(H - r.bottom);
+    const w = Math.floor(r.width), h = Math.floor(r.height);
+    renderer.setScissorTest(true);
+    renderer.setScissor(x, y, w, h);
+    renderer.setViewport(x, y, w, h);
+    prev.camera.aspect = w / h; prev.camera.updateProjectionMatrix();
+    renderer.render(prev.scene, prev.camera);
+  }
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, window.innerWidth, H);
+}
+game.onMenuRender = renderLobbyPreviews;
+
+// Show a title-screen menu page (over the live 3D background).
+function showMenuScreen(name) {
+  screenState = name;
+  ['menu', 'howto', 'credits', 'lobby'].forEach((k) => screens[k].classList.toggle('hidden', k !== name));
+  screens.pause.classList.add('hidden');
+  // Hide the heavy vignette over the lobby so the character previews stay bright.
+  menuVignetteEl.classList.toggle('hidden', name === 'lobby');
+  game.inMenu = true;
+  game.active = false;
+  if (name === 'menu') renderMenuSel();
+  if (name === 'lobby') rebuildLobbyPanels();
+}
+
+function activateMenu() {
+  audio.init();
+  const a = menuItems[menuSel].dataset.action;
+  if (a === 'play') showMenuScreen('lobby');
+  else if (a === 'howto') showMenuScreen('howto');
+  else if (a === 'credits') showMenuScreen('credits');
+  else if (a === 'quit') { window.close(); menuHintEl.textContent = 'Close the browser tab to quit.'; }
+}
+
+function beginGame() {
+  audio.init();
+  audio.startAmbience(); // low hum/drone bed + distant one-shots
+  screenState = null;
+  ['menu', 'howto', 'credits', 'lobby', 'pause'].forEach((k) => screens[k].classList.add('hidden'));
+  menuVignetteEl.classList.add('hidden');
+  started = true;
+  game.gameOver = false;
+  game.inMenu = false;
+  game.setPlayers(buildPlayers(lobbyCount));
+  loadStage(0);
+  updateOverlays(lobbyCount);
+  input.lockMouse();
+}
+
+function activatePause() {
+  const a = pauseOpts[pauseSel].dataset.action;
+  if (a === 'resume') resumeGame();
+  else if (a === 'menu') returnToMenu();
+}
+function resumeGame() {
+  screenState = null;
+  screens.pause.classList.add('hidden');
+  audio.init();
+  input.lockMouse();
+}
+function returnToMenu() {
+  started = false;
+  game.gameOver = false;
+  audio.stopAmbience();
+  gameOverEl.classList.add('hidden');
+  winEl.classList.add('hidden');
+  objectiveEl.style.display = 'none';
+  if (document.pointerLockElement) document.exitPointerLock();
+  showMenuScreen('menu');
+}
+
+// Mouse support.
+menuItems.forEach((it, i) => {
+  it.addEventListener('mouseenter', () => { menuSel = i; renderMenuSel(); });
+  it.addEventListener('click', () => { menuSel = i; activateMenu(); });
+});
+lobbyCountDecEl.addEventListener('click', () => setLobbyCount(lobbyCount - 1));
+lobbyCountIncEl.addEventListener('click', () => setLobbyCount(lobbyCount + 1));
+lobbyStartEl.addEventListener('click', beginGame);
+pauseOpts.forEach((it, i) => {
+  it.addEventListener('mouseenter', () => { pauseSel = i; renderPauseSel(); });
+  it.addEventListener('click', () => { pauseSel = i; activatePause(); });
+});
+screens.howto.addEventListener('click', () => showMenuScreen('menu'));
+screens.credits.addEventListener('click', () => showMenuScreen('menu'));
+
+// Pointer lock drives active/paused during play; Esc unlocks → pause.
+document.addEventListener('pointerlockchange', () => {
+  const locked = (document.pointerLockElement === renderer.domElement);
+  if (game.inMenu || game.gameOver) { game.active = false; return; }
+  if (locked) {
+    game.active = true;
+    screens.pause.classList.add('hidden');
+    screenState = null;
+  } else if (started) {
+    game.active = false;
+    screenState = 'pause';
+    menuVignetteEl.classList.add('hidden');
+    screens.pause.classList.remove('hidden');
+    pauseSel = 0; renderPauseSel();
+  }
+});
+
+// Gamepad menu navigation (polled each frame while in a menu state).
+// Edge-detected per (pad, button) so each controller is read independently.
+const _padPrev = {};
+function padEdge(pad, padIndex, btn) {
+  const key = padIndex + ':' + btn;
+  const d = !!(pad && pad.buttons[btn] && pad.buttons[btn].pressed);
+  const was = _padPrev[key]; _padPrev[key] = d;
+  return d && !was;
+}
+function pollMenuGamepad() {
+  if (screenState === null) return;
+  const pads = (navigator.getGamepads && navigator.getGamepads()) || [];
+  const pad0 = pads[0] || null;
+
+  // The lobby reads ALL controllers: pad N edits player card N at the same time.
+  if (screenState === 'lobby') {
+    if (pad0) {
+      if (padEdge(pad0, 0, 4)) setLobbyCount(lobbyCount - 1); // LB
+      if (padEdge(pad0, 0, 5)) setLobbyCount(lobbyCount + 1); // RB
+      if (padEdge(pad0, 0, 9)) beginGame();                  // Start
+      if (padEdge(pad0, 0, 1)) showMenuScreen('menu');       // B → back
+    }
+    for (let i = 0; i < lobbyCount; i++) {
+      const pad = pads[i]; if (!pad) continue;
+      if (padEdge(pad, i, 12)) moveSlotCursor(i, -1); // dpad up
+      if (padEdge(pad, i, 13)) moveSlotCursor(i, 1);  // dpad down
+      if (padEdge(pad, i, 14)) changeSlotField(i, -1); // dpad left
+      if (padEdge(pad, i, 15)) changeSlotField(i, 1);  // dpad right
+      if (padEdge(pad, i, 0)) { if (i === 0) beginGame(); else moveSlotCursor(i, 1); } // A
+    }
+    return;
+  }
+
+  if (!pad0) return;
+  if (screenState === 'menu') {
+    if (padEdge(pad0, 0, 12)) { menuSel = (menuSel + menuItems.length - 1) % menuItems.length; renderMenuSel(); }
+    if (padEdge(pad0, 0, 13)) { menuSel = (menuSel + 1) % menuItems.length; renderMenuSel(); }
+    if (padEdge(pad0, 0, 0)) activateMenu();
+  } else if (screenState === 'howto' || screenState === 'credits') {
+    if (padEdge(pad0, 0, 0) || padEdge(pad0, 0, 1)) showMenuScreen('menu');
+  } else if (screenState === 'pause') {
+    if (padEdge(pad0, 0, 12)) { pauseSel = (pauseSel + pauseOpts.length - 1) % pauseOpts.length; renderPauseSel(); }
+    if (padEdge(pad0, 0, 13)) { pauseSel = (pauseSel + 1) % pauseOpts.length; renderPauseSel(); }
+    if (padEdge(pad0, 0, 0)) activatePause();
+    if (padEdge(pad0, 0, 1)) resumeGame();
+  }
+}
+
+// --- Game over + restart ---
+game.onGameOver = () => {
+  gameOverEl.classList.remove('hidden');
+  if (document.pointerLockElement) document.exitPointerLock(); // free the cursor for the button
+};
+restartBtn.addEventListener('click', () => {
+  game.gameOver = false;
+  loadStage(stageIndex); // fresh attempt at the current stage
+  gameOverEl.classList.add('hidden');
+  audio.init();
+  input.lockMouse();
+});
+gameoverMenuBtn.addEventListener('click', returnToMenu);
+
+// --- Stage system: rebuild the maze per stage, advance on reaching the exit ---
+let stageIndex = 0;
+let bannerTimer = 0;
+let objective = null;
+
+// Set up the current stage's puzzle (spawns its pickups) and lock the exit.
+function setupObjective(def) {
+  if (objective) objective.dispose();
+  objective = createObjective(def, { level, scene, audio });
+  game.world.objective = objective;
+  game.exitUnlocked = ((def.objective || 'none') === 'none');
+  level.setExitLocked(!game.exitUnlocked);
+  game.exitPoint = level.exitPoint;
+  game.stageCleared = false;
+}
+
+// When the objective is finished, unlock the exit (turn it green).
+game.onObjectiveComplete = () => {
+  level.setExitLocked(false);
+  audio.unlock?.();
+};
+
+function disposeLevel(lvl) {
+  lvl.group.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
+    }
+  });
+}
+
+function showStageBanner(num, name) {
+  stageBannerEl.textContent = `STAGE ${num} — ${name}`;
+  stageBannerEl.classList.remove('hidden');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => stageBannerEl.classList.add('hidden'), 2500);
+}
+
+function loadStage(n) {
+  stageIndex = n;
+  const def = STAGES[n];
+
+  // Swap the maze (dark stages dim the panels) and set the lighting mood.
+  scene.remove(level.group);
+  disposeLevel(level);
+  level = createLevel({ roomsX: def.rooms, roomsZ: def.rooms, dark: !!def.dark });
+  scene.add(level.group);
+  applyMood(env, !!def.dark);
+
+  // Monsters: clear, re-point to the new level, set the stage's cap.
+  monsters.reset();
+  monsters.ctx.level = level;
+  monsters.maxActive = def.monsters;
+
+  // Rebuild the shootable list (level solids + player hitboxes) and respawn players.
+  hittables.length = 0;
+  hittables.push(...level.solids);
+  game.players.forEach((p, i) => {
+    p.level = level;
+    p.spawnPos = level.spawnPoints[i % level.spawnPoints.length];
+    p.reset();
+    hittables.push(...p.hitMeshes);
+  });
+
+  // Medkits + the stage objective (which locks the exit until solved).
+  medkits.clear();
+  medkits.spawn([level.randomFloorPoint(), level.randomFloorPoint(), level.randomFloorPoint()]);
+  setupObjective(def);
+
+  showStageBanner(n + 1, def.name);
+}
+
+game.onStageClear = () => {
+  if (stageIndex + 1 < STAGES.length) {
+    loadStage(stageIndex + 1);
+  } else {
+    winEl.classList.remove('hidden'); // final stage cleared → you escaped
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+};
+winRestartBtn.addEventListener('click', () => {
+  winEl.classList.add('hidden');
+  loadStage(0);
+  audio.init();
+  input.lockMouse();
+});
+winMenuBtn.addEventListener('click', returnToMenu);
+
+// --- Gamepad/input debug panel (toggle with the backtick ` key) ---
+let showDebug = true;
+window.addEventListener('keydown', (e) => {
+  // Don't let the dev shortcuts (debug `, demo M) eat letters while naming.
+  const typingName = screenState === 'lobby' && FIELDS[lobbyConfigs[0].cursor] === 'name';
+  if (!typingName && e.code === 'Backquote') { showDebug = !showDebug; return; }
+  if (!typingName && e.code === 'KeyM') { game.demoEnabled = !game.demoEnabled; return; }
+
+  if (screenState === 'menu') {
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') { menuSel = (menuSel + menuItems.length - 1) % menuItems.length; renderMenuSel(); }
+    else if (e.code === 'ArrowDown' || e.code === 'KeyS') { menuSel = (menuSel + 1) % menuItems.length; renderMenuSel(); }
+    else if (e.code === 'Enter' || e.code === 'Space') activateMenu();
+  } else if (screenState === 'howto' || screenState === 'credits') {
+    if (['Escape', 'Backspace', 'Enter', 'Space'].includes(e.code)) showMenuScreen('menu');
+  } else if (screenState === 'lobby') {
+    // Keyboard drives player card 1 (slot 0). Up/down move the focused row,
+    // left/right change its value, letters rename, Enter starts.
+    const onName = FIELDS[lobbyConfigs[0].cursor] === 'name';
+    if (e.code === 'Escape') showMenuScreen('menu');
+    else if (e.code === 'Enter') beginGame();
+    else if (onName && /^Key[A-Z]$/.test(e.code)) typeNameChar(0, e.key.toUpperCase());
+    else if (onName && e.code === 'Space') typeNameChar(0, ' ');
+    else if (onName && e.code === 'Backspace') backspaceName(0);
+    else if (e.code === 'ArrowUp') moveSlotCursor(0, -1);
+    else if (e.code === 'ArrowDown') moveSlotCursor(0, 1);
+    else if (e.code === 'ArrowLeft') changeSlotField(0, -1);
+    else if (e.code === 'ArrowRight') changeSlotField(0, 1);
+    else if (e.code === 'KeyW') moveSlotCursor(0, -1);
+    else if (e.code === 'KeyS') moveSlotCursor(0, 1);
+    else if (e.code === 'KeyA') changeSlotField(0, -1);
+    else if (e.code === 'KeyD') changeSlotField(0, 1);
+    else if (e.code === 'Digit1') setLobbyCount(1);
+    else if (e.code === 'Digit2') setLobbyCount(2);
+    else if (e.code === 'Digit3') setLobbyCount(3);
+  } else if (screenState === 'pause') {
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') { pauseSel = (pauseSel + pauseOpts.length - 1) % pauseOpts.length; renderPauseSel(); }
+    else if (e.code === 'ArrowDown' || e.code === 'KeyS') { pauseSel = (pauseSel + 1) % pauseOpts.length; renderPauseSel(); }
+    else if (e.code === 'Enter' || e.code === 'Space') activatePause();
+    else if (e.code === 'Escape') resumeGame();
+  }
+});
+game.onFrame = (dt) => {
+  pollMenuGamepad();
+
+  // Show gameplay HUD only while actually playing (not on the title screens).
+  const showHud = !game.inMenu && started;
+  crosshairsEl.style.display = showHud ? '' : 'none';
+  vignettesEl.style.display = showHud ? '' : 'none';
+  promptsEl.style.display = showHud ? '' : 'none';
+  hudsEl.style.display = showHud ? '' : 'none';
+  if (!showHud) sharedPanelEl.style.display = 'none';
+  debugEl.style.display = (showDebug && showHud) ? 'block' : 'none';
+  if (!showHud) return;
+
+  // --- Per-view HUD: health, minimap, objective, waypoint, weapon, damage ---
+  updateHuds(dt);
+
+  // --- Per-view HUD: red hurt vignette + "Hold E to revive" prompt ---
+  game.players.forEach((pl, i) => {
+    if (viewVignettes[i]) viewVignettes[i].style.opacity = (pl.hurtFlash * 0.9).toFixed(3);
+    const pr = viewPrompts[i];
+    if (!pr) return;
+    const isBot = game.demoEnabled && pl.demoController && !input.hasPad(i);
+    let show = false, name = '';
+    if (!isBot && !pl.downed) {
+      for (const other of game.players) {
+        if (other !== pl && other.downed) {
+          const d = Math.hypot(other.body.position.x - pl.body.position.x, other.body.position.z - pl.body.position.z);
+          if (d <= 3.0) { show = true; name = other.name; break; }
+        }
+      }
+    }
+    if (show) { pr.textContent = `Hold E to revive ${name}`; pr.style.display = 'block'; }
+    else { pr.style.display = 'none'; }
+  });
+
+  // --- Debug panel (toggle with `) ---
+  if (!showDebug) return;
+  const pads = input.getConnectedPads();
+  let txt = `GAMEPADS: ${pads.length} connected   [\` to hide]\n`;
+  if (pads.length === 0) txt += '  none — keyboard + mouse drive Player 1\n';
+  else pads.forEach((p) => { txt += `  slot ${p.index}: ${p.id.slice(0, 24)}\n`; });
+
+  txt += `STAGE: ${stageIndex + 1}/${STAGES.length} — ${STAGES[stageIndex].name}\n`;
+  txt += `DEMO MOTION: ${game.demoEnabled ? 'on' : 'off'}  [M to toggle]\n`;
+  txt += `MONSTERS: ${game.world.monsters.count} (max ${game.world.monsters.maxActive})\n`;
+  txt += `MEDKITS: ${game.world.medkits.activeCount}/${game.world.medkits.total} active\n`;
+  txt += `${game.gameOver ? 'GAME OVER\n' : ''}`;
+  txt += `\nPLAYERS: ${game.players.length}${started ? '' : '  (choose to start)'}\n`;
+  game.players.forEach((pl, i) => {
+    const isDemo = game.demoEnabled && pl.demoController && !input.hasPad(i);
+    const src = i === 0
+      ? (input.hasPad(0) ? 'pad0+kbd' : 'keyboard')
+      : (input.hasPad(i) ? `pad${i}` : (isDemo ? 'demo bot' : 'idle'));
+    const dn = pl.downed ? ` DOWNED ${Math.round(pl.reviveProgress * 100)}%` : '';
+    txt += `  P${i + 1} [${src}] ${pl.weapons.current.name} hp:${pl.health}${dn}\n`;
+  });
+  debugEl.textContent = txt.trimEnd();
+};
+
+// --- Keep everything sized to the window ---
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  updateOverlays(game.players.length || 1);
+});
+
+setupObjective(STAGES[0]);
+showMenuScreen('menu');
+game.start();

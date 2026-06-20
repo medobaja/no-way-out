@@ -1,0 +1,10 @@
+node_modules
+dist
+*.local
+.DS_Store
+
+# Large stray partial-download files in the folder (not part of the project)
+*.parts
+
+# Local-only Claude Code settings
+.claude/settings.local.json

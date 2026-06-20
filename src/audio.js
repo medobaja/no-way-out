@@ -1,0 +1,249 @@
+// audio.js — all game sound, synthesized live with the Web Audio API. No files
+// to download: each sound is built from oscillators + filtered noise, so it's
+// tiny and works offline. Browsers block audio until a user gesture, so call
+// init() from a click (we do it when the game starts).
+export class Audio {
+  constructor() {
+    this.ctx = null;
+    this.master = null;
+    this._noiseBuffer = null;
+    this._amb = null;        // running ambience nodes (null when stopped)
+    this._ambTimer = null;   // timer for the next random one-shot
+    this._lastSting = 0;     // rate-limit the monster sting
+  }
+
+  // Create (or resume) the audio engine. Safe to call repeatedly.
+  init() {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      return;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0.45;
+    this.master.connect(this.ctx.destination);
+    this._noiseBuffer = this._makeNoise(1.0);
+  }
+
+  _makeNoise(seconds) {
+    const len = Math.floor(this.ctx.sampleRate * seconds);
+    const buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    return buffer;
+  }
+
+  // A short burst of filtered noise (thuds, footsteps, gun "crack").
+  _noiseBurst({ dur = 0.1, type = 'lowpass', freq = 1000, q = 1, gain = 0.5, delay = 0 } = {}) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + delay;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this._noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = type; filter.frequency.value = freq; filter.Q.value = q;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    src.connect(filter); filter.connect(g); g.connect(this.master);
+    src.start(t); src.stop(t + dur);
+  }
+
+  // A short tone, optionally sliding in pitch (blips, swap clicks).
+  _tone({ freq = 440, dur = 0.1, type = 'square', gain = 0.3, slideTo = null, delay = 0 } = {}) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    osc.connect(g); g.connect(this.master);
+    osc.start(t); osc.stop(t + dur);
+  }
+
+  footstep(running) {
+    this._noiseBurst({
+      dur: running ? 0.07 : 0.09,
+      type: 'lowpass',
+      freq: running ? 520 : 360,
+      gain: running ? 0.22 : 0.16,
+    });
+  }
+
+  jump() { this._tone({ freq: 300, slideTo: 540, dur: 0.15, type: 'sine', gain: 0.22 }); }
+
+  land() {
+    this._noiseBurst({ dur: 0.12, type: 'lowpass', freq: 200, gain: 0.3 });
+    this._tone({ freq: 150, slideTo: 80, dur: 0.12, type: 'sine', gain: 0.18 });
+  }
+
+  shoot(weaponKey) {
+    if (weaponKey === 'rifle') {
+      this._noiseBurst({ dur: 0.07, type: 'highpass', freq: 1700, q: 0.7, gain: 0.30 });
+      this._tone({ freq: 210, slideTo: 90, dur: 0.06, type: 'square', gain: 0.16 });
+    } else { // pistol (default)
+      this._noiseBurst({ dur: 0.10, type: 'bandpass', freq: 1100, q: 0.8, gain: 0.38 });
+      this._tone({ freq: 170, slideTo: 70, dur: 0.09, type: 'square', gain: 0.20 });
+    }
+  }
+
+  swap() {
+    this._tone({ freq: 620, dur: 0.05, type: 'square', gain: 0.14 });
+    this._tone({ freq: 920, dur: 0.05, type: 'square', gain: 0.11, delay: 0.06 });
+  }
+
+  growl() {
+    // Audible on laptop/TV speakers: a rasp around 320 Hz plus a sawtooth body
+    // ~130 Hz and a square overtone — menacing but actually hearable.
+    this._noiseBurst({ dur: 0.5, type: 'bandpass', freq: 320, q: 1.0, gain: 0.45 });
+    this._tone({ freq: 130, slideTo: 85, dur: 0.5, type: 'sawtooth', gain: 0.25 });
+    this._tone({ freq: 260, slideTo: 170, dur: 0.45, type: 'square', gain: 0.14 });
+  }
+
+  monsterHit() {
+    this._noiseBurst({ dur: 0.12, type: 'bandpass', freq: 480, q: 1, gain: 0.30 });
+    this._tone({ freq: 120, slideTo: 55, dur: 0.12, type: 'square', gain: 0.18 });
+  }
+
+  monsterDie() {
+    this._noiseBurst({ dur: 0.5, type: 'lowpass', freq: 420, q: 1, gain: 0.28 });
+    this._tone({ freq: 220, slideTo: 40, dur: 0.5, type: 'sawtooth', gain: 0.14 });
+  }
+
+  // Crisp "kill confirm" ding when you down a monster.
+  killConfirm() {
+    this._tone({ freq: 880, dur: 0.07, type: 'square', gain: 0.20 });
+    this._tone({ freq: 1320, dur: 0.10, type: 'square', gain: 0.18, delay: 0.06 });
+  }
+
+  // Distinct dramatic stinger when a player goes down.
+  downed() {
+    this._tone({ freq: 300, slideTo: 90, dur: 0.5, type: 'sawtooth', gain: 0.26 });
+    this._tone({ freq: 180, slideTo: 55, dur: 0.6, type: 'sine', gain: 0.20, delay: 0.04 });
+    this._noiseBurst({ dur: 0.3, type: 'lowpass', freq: 320, gain: 0.20 });
+  }
+
+  revive() {
+    this._tone({ freq: 330, slideTo: 660, dur: 0.5, type: 'sine', gain: 0.22 });
+    this._tone({ freq: 500, slideTo: 880, dur: 0.45, type: 'sine', gain: 0.12, delay: 0.05 });
+  }
+
+  pickup() {
+    this._tone({ freq: 700, slideTo: 1100, dur: 0.12, type: 'square', gain: 0.20 });
+    this._tone({ freq: 1000, slideTo: 1400, dur: 0.10, type: 'square', gain: 0.12, delay: 0.08 });
+  }
+
+  // Triumphant C–E–G chime when the objective is solved and the exit unlocks
+  // (distinct from the quick pickup blip so the final item doesn't double up).
+  unlock() {
+    this._tone({ freq: 523, dur: 0.18, type: 'triangle', gain: 0.22 });               // C5
+    this._tone({ freq: 659, dur: 0.18, type: 'triangle', gain: 0.20, delay: 0.10 });  // E5
+    this._tone({ freq: 784, dur: 0.34, type: 'triangle', gain: 0.20, delay: 0.20 });  // G5
+  }
+
+  // ===== Ambient bed: a constant low drone + fluorescent buzz + room tone, with
+  //       occasional distant one-shots layered on top. Start on game start, stop
+  //       on returning to the menu. =====
+  startAmbience() {
+    if (!this.ctx || this._amb) return;
+    const t = this.ctx.currentTime;
+    const bus = this.ctx.createGain();
+    bus.gain.setValueAtTime(0.0001, t);
+    bus.gain.exponentialRampToValueAtTime(1, t + 1.5); // fade in
+    bus.connect(this.master);
+
+    // Deep drone — two detuned low oscillators through a lowpass.
+    const droneGain = this.ctx.createGain(); droneGain.gain.value = 0.12; droneGain.connect(bus);
+    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 200; lp.connect(droneGain);
+    const o1 = this.ctx.createOscillator(); o1.type = 'sawtooth'; o1.frequency.value = 42; o1.connect(lp);
+    const o2 = this.ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = 55; o2.connect(lp);
+
+    // Fluorescent mains buzz — 120 Hz bandpass with a slow tremolo (flicker).
+    const buzzGain = this.ctx.createGain(); buzzGain.gain.value = 0.04; buzzGain.connect(bus);
+    const buzz = this.ctx.createOscillator(); buzz.type = 'square'; buzz.frequency.value = 120;
+    const buzzBp = this.ctx.createBiquadFilter(); buzzBp.type = 'bandpass'; buzzBp.frequency.value = 120; buzzBp.Q.value = 8;
+    buzz.connect(buzzBp); buzzBp.connect(buzzGain);
+    const lfo = this.ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 0.7;
+    const lfoGain = this.ctx.createGain(); lfoGain.gain.value = 0.022;
+    lfo.connect(lfoGain); lfoGain.connect(buzzGain.gain); // tremolo on the buzz
+
+    // Air / room tone — very quiet looping filtered noise.
+    const noiseGain = this.ctx.createGain(); noiseGain.gain.value = 0.014; noiseGain.connect(bus);
+    const noiseLp = this.ctx.createBiquadFilter(); noiseLp.type = 'lowpass'; noiseLp.frequency.value = 600; noiseLp.connect(noiseGain);
+    const noise = this.ctx.createBufferSource(); noise.buffer = this._makeNoise(2); noise.loop = true; noise.connect(noiseLp);
+
+    for (const n of [o1, o2, buzz, lfo, noise]) n.start(t);
+    this._amb = { bus, nodes: [o1, o2, buzz, lfo, noise] };
+    this._scheduleAmbientOneShot();
+  }
+
+  stopAmbience() {
+    if (!this._amb) return;
+    const t = this.ctx.currentTime;
+    const { bus, nodes } = this._amb;
+    bus.gain.cancelScheduledValues(t);
+    bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), t);
+    bus.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+    for (const n of nodes) { try { n.stop(t + 0.5); } catch (e) { /* already stopped */ } }
+    clearTimeout(this._ambTimer);
+    this._amb = null;
+  }
+
+  _scheduleAmbientOneShot() {
+    if (!this._amb) return;
+    const delay = 3500 + Math.random() * 9000; // every 3.5–12.5s
+    this._ambTimer = setTimeout(() => {
+      if (!this._amb) return;
+      this._randomAmbientSound();
+      this._scheduleAmbientOneShot();
+    }, delay);
+  }
+
+  _randomAmbientSound() {
+    const pick = Math.floor(Math.random() * 5);
+    if (pick === 0) this._distantThud();
+    else if (pick === 1) this._creak();
+    else if (pick === 2) this._distantFootsteps();
+    else if (pick === 3) this._whisper();
+    else this._distantBang();
+  }
+
+  // --- Distant, quiet one-shots (dread, not jump-scares) ---
+  _distantThud() {
+    this._noiseBurst({ dur: 0.35, type: 'lowpass', freq: 90, q: 1, gain: 0.18 });
+    this._tone({ freq: 70, slideTo: 45, dur: 0.3, type: 'sine', gain: 0.12 });
+  }
+  _creak() {
+    this._tone({ freq: 220, slideTo: 178, dur: 0.6, type: 'sawtooth', gain: 0.05 });
+    this._noiseBurst({ dur: 0.5, type: 'bandpass', freq: 820, q: 6, gain: 0.05 });
+  }
+  _distantFootsteps() {
+    for (let i = 0; i < 4; i++) {
+      this._noiseBurst({ dur: 0.08, type: 'lowpass', freq: 300, gain: 0.09 - i * 0.018, delay: i * 0.34 });
+    }
+  }
+  _whisper() {
+    this._noiseBurst({ dur: 0.7, type: 'bandpass', freq: 1800, q: 3, gain: 0.05 });
+    this._noiseBurst({ dur: 0.5, type: 'bandpass', freq: 2600, q: 4, gain: 0.03, delay: 0.22 });
+  }
+  _distantBang() {
+    this._noiseBurst({ dur: 0.5, type: 'bandpass', freq: 420, q: 2, gain: 0.14 });
+    this._tone({ freq: 180, slideTo: 60, dur: 0.4, type: 'square', gain: 0.08 });
+  }
+
+  // Sharp dissonant sting when a monster appears (rate-limited so it can't spam).
+  sting() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (t - this._lastSting < 0.8) return;
+    this._lastSting = t;
+    this._tone({ freq: 1400, slideTo: 600, dur: 0.5, type: 'sawtooth', gain: 0.15 });
+    this._tone({ freq: 1480, dur: 0.45, type: 'square', gain: 0.05 }); // dissonant beat against the sweep
+    this._noiseBurst({ dur: 0.4, type: 'highpass', freq: 2000, gain: 0.16 });
+    this._tone({ freq: 110, slideTo: 48, dur: 0.6, type: 'sine', gain: 0.17 }); // low body
+  }
+}
