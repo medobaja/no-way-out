@@ -19,12 +19,12 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 // Scratch vectors reused by the Stalker's "is anyone looking?" test.
 const _camPos = new THREE.Vector3(), _camDir = new THREE.Vector3(), _toMon = new THREE.Vector3();
 
-function invisibleHitbox(target) {
+function invisibleHitbox(target, radius = 0.42, length = 1.0, y = 0.9) {
   const m = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.42, 1.0, 4, 10),
+    new THREE.CapsuleGeometry(radius, length, 4, 10),
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
   );
-  m.position.y = 0.9;
+  m.position.y = y;
   m.userData.target = target;
   return m;
 }
@@ -74,7 +74,8 @@ export class Mimic {
     this.trueForm.visible = false;
     this.group.add(this.trueForm);
 
-    this.hitMesh = invisibleHitbox(this);
+    this.headMinY = 1.5; // head ~1.7 (true form) / ~1.6 (disguise)
+    this.hitMesh = invisibleHitbox(this, 0.42, 1.5, 1.0); // full-height: covers the head too
     this.group.add(this.hitMesh);
     ctx.hittables.push(this.hitMesh);
 
@@ -210,7 +211,8 @@ export class Stalker {
       const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 1.0, 4, 8), this.bodyMat); leg.position.set(sx * 0.12, 0.5, 0); this.group.add(leg);
     }
 
-    this.hitMesh = invisibleHitbox(this); // forgiving capsule so it's hittable while frozen
+    this.headMinY = 2.0; // the head sits at ~2.25
+    this.hitMesh = invisibleHitbox(this, 0.4, 1.7, 1.25); // full-height (legs → head), hittable while frozen
     this.group.add(this.hitMesh);
     ctx.hittables.push(this.hitMesh);
 

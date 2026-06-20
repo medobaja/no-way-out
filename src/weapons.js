@@ -8,8 +8,9 @@ import * as THREE from 'three';
 
 export const WEAPONS = {
   pistol: { name: 'Pistol', damage: 25, range: 60, pellets: 1, spread: 0.0,   cooldown: 0.30 },
-  rifle:  { name: 'Rifle',  damage: 18, range: 80, pellets: 1, spread: 0.012, cooldown: 0.11 },
+  rifle:  { name: 'Rifle',  damage: 18, range: 80, pellets: 1, spread: 0.006, cooldown: 0.11 },
 };
+const HEADSHOT_MULT = 2; // a shot in a target's head zone does double damage
 
 const DEFAULT_LOADOUT = ['pistol', 'rifle'];
 const AIM_SPREAD_MULT = 0.25; // aiming down sights tightens the cone to a quarter
@@ -175,9 +176,12 @@ export class WeaponController {
         this._end.copy(hit.point);
         const target = hit.object.userData.target;
         if (target && target.takeDamage) {
-          target.takeDamage(w.damage, hit.point, this._dir); // dir → knockback/jolt
+          // Headshot if the hit landed in the target's head zone → bonus damage.
+          const head = target.headMinY != null && hit.point.y >= target.headMinY;
+          const dmg = head ? w.damage * HEADSHOT_MULT : w.damage;
+          target.takeDamage(dmg, hit.point, this._dir); // dir → knockback/jolt
           combat.effects.blood(hit.point);   // hit a player/enemy → blood
-          combat.onHit?.({ amount: w.damage, point: hit.point, attacker: owner, target }); // floating damage number
+          combat.onHit?.({ amount: dmg, point: hit.point, attacker: owner, target, head }); // floating damage number
         } else {
           combat.effects.spark(hit.point);   // hit a wall → spark
         }

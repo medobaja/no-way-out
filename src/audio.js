@@ -12,6 +12,7 @@ export class Audio {
     this._lastSting = 0;     // rate-limit the monster sting
     this.clips = {};         // name -> decoded AudioBuffer (downloaded mp3s)
     this.loops = {};         // name -> active looping source node
+    this._voices = {};       // name -> [active sources] (for capping overlap)
   }
 
   // ===== Downloaded audio clips (mp3), routed through the master gain so they
@@ -27,13 +28,24 @@ export class Audio {
     }));
   }
 
-  play(name, { gain = 1, loop = false, rate = 1 } = {}) {
+  play(name, { gain = 1, loop = false, rate = 1, cap = 0 } = {}) {
     if (!this.ctx || !this.clips[name]) return null;
+    // Cap concurrent instances (stop the oldest) so rapid fire stays crisp
+    // instead of piling overlapping tails into a wall of noise.
+    if (cap > 0) {
+      const v = this._voices[name] || (this._voices[name] = []);
+      while (v.length >= cap) { const old = v.shift(); try { old.stop(); } catch (e) { /* done */ } }
+    }
     const src = this.ctx.createBufferSource();
     src.buffer = this.clips[name]; src.loop = loop; src.playbackRate.value = rate;
     const g = this.ctx.createGain(); g.gain.value = gain;
     src.connect(g); g.connect(this.master);
     src.start();
+    if (cap > 0) {
+      const v = this._voices[name];
+      v.push(src);
+      src.onended = () => { const i = v.indexOf(src); if (i >= 0) v.splice(i, 1); };
+    }
     return { src, g };
   }
   // Loop a clip SEAMLESSLY: meme mp3s usually carry leading/trailing silence, so
@@ -148,7 +160,7 @@ export class Audio {
 
   shoot(weaponKey) {
     // Real gun-shot clip per weapon; fall back to synth if it didn't load.
-    if (this.clips['shoot_' + weaponKey]) { this.play('shoot_' + weaponKey, { gain: weaponKey === 'rifle' ? 0.38 : 0.5 }); return; }
+    if (this.clips['shoot_' + weaponKey]) { this.play('shoot_' + weaponKey, { gain: weaponKey === 'rifle' ? 0.38 : 0.5, cap: 3 }); return; }
     if (weaponKey === 'rifle') {
       this._noiseBurst({ dur: 0.07, type: 'highpass', freq: 1700, q: 0.7, gain: 0.30 });
       this._tone({ freq: 210, slideTo: 90, dur: 0.06, type: 'square', gain: 0.16 });

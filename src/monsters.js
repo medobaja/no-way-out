@@ -23,6 +23,14 @@ export const MONSTER_TYPES = {
 const rand = (min, max) => min + Math.random() * (max - min);
 const MONSTER_RADIUS = 0.5; // for grid collision
 
+// An invisible collider that COVERS the whole model so a shot anywhere registers.
+// It's the only mesh added to the hittables list (raycast target).
+function hitCollider(target, geometry, y) {
+  const m = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+  m.position.y = y; m.userData.target = target;
+  return m;
+}
+
 class Monster {
   constructor(typeKey, ctx, position) {
     this.ctx = ctx; // { scene, bounds, hittables, effects, audio }
@@ -60,10 +68,12 @@ class Monster {
       const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.55, 6, 10), this.bodyMat);
       body.rotation.x = Math.PI / 2; // lie low, long along forward (-Z)
       body.position.y = 0.34;
-      body.userData.target = this;
       this.group.add(body);
-      this.hitMesh = body;
       this.bodyY = 0.34;
+      // Invisible box covering the whole low body (+ legs) — any shot registers.
+      this.hitMesh = hitCollider(this, new THREE.BoxGeometry(0.85, 0.7, 1.35), 0.35);
+      this.headMinY = 0.55; // a shot on the top counts as a headshot
+      this.group.add(this.hitMesh);
 
       const eyeL = eye(); eyeL.position.set(-0.12, 0.42, -0.42);
       const eyeR = eye(); eyeR.position.set(0.12, 0.42, -0.42);
@@ -80,10 +90,13 @@ class Monster {
       }
     } else { // wanderer — a tall, spindly "lamp-head" entity (dark, with a glowing head)
       this.bodyMat = new THREE.MeshStandardMaterial({ color: 0x0c0a10, roughness: 0.95 }); // dark silhouette
-      // Thin central body — also the hit target.
+      // Thin central body (visual only).
       const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 1.05, 6, 10), this.bodyMat);
-      body.position.y = 1.35; body.userData.target = this;
-      this.group.add(body); this.hitMesh = body; this.bodyY = 1.35;
+      body.position.y = 1.35; this.group.add(body); this.bodyY = 1.35;
+      // Invisible full-height hit capsule (legs → lamp) so a shot anywhere lands.
+      this.hitMesh = hitCollider(this, new THREE.CapsuleGeometry(0.4, 1.7, 4, 8), 1.25);
+      this.headMinY = 1.95; // the glowing lamp = the head
+      this.group.add(this.hitMesh);
       // Dark neck + glowing lamp head.
       const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 0.42, 8), this.bodyMat);
       neck.position.y = 1.98; this.group.add(neck);
