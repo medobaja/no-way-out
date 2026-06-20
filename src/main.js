@@ -676,6 +676,7 @@ function returnToMenu() {
   audio.menuMusic(); // back to the title loop
   gameOverEl.classList.add('hidden');
   winEl.classList.add('hidden');
+  outroEl.classList.add('hidden'); outroPhase = null; // clear any win ending
   objectiveEl.style.display = 'none';
   if (document.pointerLockElement) document.exitPointerLock();
   showMenuScreen('menu');
@@ -852,14 +853,78 @@ function loadStage(n) {
   showStageBanner(n + 1, def.name);
 }
 
+// ===== Win ending: a short cutscene that fades to white, then a credits screen =====
+const outroEl       = document.getElementById('outro');
+const outroCutEl    = document.getElementById('outroCut');
+const outroCreditsEl = document.getElementById('outroCredits');
+const outroDarkEl   = outroEl.querySelector('.outro-dark');
+const outroWhiteEl  = outroEl.querySelector('.outro-white');
+const outroTitleEl  = outroEl.querySelector('.outro-title');
+const outroStoryEl  = outroEl.querySelector('.outro-story');
+const crShotsEl     = outroEl.querySelector('.cr-shots');
+const CUTSCENE_DUR  = 7.5; // seconds before it rolls into the credits
+let outroPhase = null;     // null | 'cutscene' | 'credits'
+let outroT = 0;
+const outroShots = [];
+const _outroFwd = new THREE.Vector3();
+const fade01 = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
+
+function startOutro() {
+  game.active = false; // freeze the sim; the scene stays on screen behind the fades
+  if (document.pointerLockElement) document.exitPointerLock();
+  audio.gameFinish(); // outro song plays over the whole ending
+  outroPhase = 'cutscene'; outroT = 0; outroShots.length = 0;
+  outroDarkEl.style.opacity = '0'; outroWhiteEl.style.opacity = '0';
+  outroTitleEl.style.opacity = '0'; outroStoryEl.style.opacity = '0';
+  outroCutEl.classList.remove('hidden');
+  outroCreditsEl.classList.add('hidden'); outroCreditsEl.classList.remove('show');
+  outroEl.classList.remove('hidden');
+}
+
+// Grab the freshly-rendered frame (onFrame runs right after split.render, same task).
+function captureOutroShot() {
+  try { const u = renderer.domElement.toDataURL('image/jpeg', 0.6); if (u && u.length > 2000) outroShots.push(u); } catch (e) { /* ignore */ }
+}
+
+function showOutroCredits() {
+  outroPhase = 'credits';
+  outroCutEl.classList.add('hidden');
+  crShotsEl.innerHTML = '';
+  for (const url of outroShots.slice(0, 3)) { const img = document.createElement('img'); img.src = url; crShotsEl.appendChild(img); }
+  crShotsEl.style.display = outroShots.length ? '' : 'none';
+  outroCreditsEl.classList.remove('hidden');
+  void outroCreditsEl.offsetWidth; // reflow so the fade-in transition runs
+  outroCreditsEl.classList.add('show');
+}
+
+function updateOutro(dt) {
+  if (outroPhase !== 'cutscene') return;
+  outroT += dt;
+  const cam = game.players[0] && game.players[0].camera; // gentle dolly forward + slight rise
+  if (cam) { cam.getWorldDirection(_outroFwd); cam.position.addScaledVector(_outroFwd, 0.3 * dt); cam.position.y += 0.05 * dt; }
+  outroDarkEl.style.opacity  = (0.82 * fade01(outroT, 0, 1.6)).toFixed(3);
+  outroTitleEl.style.opacity = fade01(outroT, 0.8, 1.9).toFixed(3);
+  outroStoryEl.style.opacity = fade01(outroT, 2.3, 3.6).toFixed(3);
+  outroWhiteEl.style.opacity = fade01(outroT, 5.0, 7.0).toFixed(3);
+  // A few in-game shots for the credits, grabbed before the white covers the view.
+  if (outroShots.length === 0 && outroT > 0.5) captureOutroShot();
+  else if (outroShots.length === 1 && outroT > 2.0) captureOutroShot();
+  else if (outroShots.length === 2 && outroT > 3.6) captureOutroShot();
+  if (outroT >= CUTSCENE_DUR) showOutroCredits();
+}
+
+function advanceOutro() { // a key/click during the ending: skip the cutscene, or leave the credits
+  if (outroPhase === 'cutscene') showOutroCredits();
+  else if (outroPhase === 'credits') returnToMenu();
+}
+outroEl.addEventListener('click', advanceOutro);
+
 game.onStageClear = () => {
   if (stageIndex + 1 < STAGES.length) {
     audio.levelComplete(1 + Math.floor(Math.random() * 4)); // a random stage-clear jingle
     loadStage(stageIndex + 1);
   } else {
-    audio.gameFinish(); // win → outro song
-    winEl.classList.remove('hidden'); // final stage cleared → you escaped
-    if (document.pointerLockElement) document.exitPointerLock();
+    startOutro(); // final stage cleared → win cutscene, then credits
   }
 };
 winRestartBtn.addEventListener('click', () => {
@@ -873,6 +938,7 @@ winMenuBtn.addEventListener('click', returnToMenu);
 // --- Gamepad/input debug panel (dev only; OFF by default, toggle with backtick `) ---
 let showDebug = false;
 window.addEventListener('keydown', (e) => {
+  if (outroPhase) { advanceOutro(); return; } // any key skips the cutscene / leaves the credits
   // Don't let the dev shortcuts (debug `, demo M) eat letters while naming.
   const typingName = screenState === 'lobby' && FIELDS[lobbyConfigs[0].cursor] === 'name';
   if (!typingName && e.code === 'Backquote') { showDebug = !showDebug; return; }
@@ -913,9 +979,10 @@ window.addEventListener('keydown', (e) => {
 });
 game.onFrame = (dt) => {
   pollMenuGamepad();
+  if (outroPhase) updateOutro(dt); // win cutscene/credits (runs after the frame is rendered)
 
-  // Show gameplay HUD only while actually playing (not on the title screens).
-  const showHud = !game.inMenu && started;
+  // Show gameplay HUD only while actually playing (not on the title screens or ending).
+  const showHud = !game.inMenu && started && !outroPhase;
   crosshairsEl.style.display = showHud ? '' : 'none';
   vignettesEl.style.display = showHud ? '' : 'none';
   promptsEl.style.display = showHud ? '' : 'none';

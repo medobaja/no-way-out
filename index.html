@@ -78,6 +78,34 @@
       #survivetimer.crit .st-time { color: #ff4040; animation: st-pulse 0.6s ease-in-out infinite; }
       @keyframes st-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.14); } }
 
+      /* ===== Win ending: cutscene -> credits ===== */
+      #outro { position: fixed; inset: 0; z-index: 20; font-family: system-ui, sans-serif; }
+      #outro.hidden { display: none; }
+      .outro-stage { position: absolute; inset: 0; }
+      .outro-stage.hidden { display: none; }
+      .outro-dark { position: absolute; inset: 0; opacity: 0;
+        background: radial-gradient(ellipse at center, rgba(0,0,0,0.25) 0%, rgba(0,0,0,0.9) 78%); }
+      .outro-white { position: absolute; inset: 0; opacity: 0; background: #fcfcfa; }
+      .outro-lines { position: absolute; inset: 0; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; text-align: center; padding: 20px; }
+      .outro-title { opacity: 0; margin: 0; font-size: 7vw; font-weight: 900; letter-spacing: 10px; color: #fff;
+        text-shadow: 0 0 30px rgba(255,255,255,0.55), 0 0 70px rgba(120,180,255,0.4); }
+      .outro-story { opacity: 0; margin: 22px 0 0; font-size: clamp(13px, 1.7vw, 22px); color: #cfd6e0;
+        letter-spacing: 2px; line-height: 1.8; text-shadow: 0 2px 10px #000; }
+      #outroCredits { background: #07070a; display: flex; align-items: center; justify-content: center;
+        opacity: 0; transition: opacity 1s ease; }
+      #outroCredits.show { opacity: 1; }
+      .credits-scroll { text-align: center; max-width: 780px; padding: 24px; }
+      .cr-title { margin: 0 0 16px; font-size: 44px; font-weight: 900; letter-spacing: 8px; color: #ffe6a0;
+        text-shadow: 0 0 18px rgba(0,0,0,0.8); }
+      .cr-blurb { margin: 0 auto 24px; max-width: 640px; color: #aeb6c2; font-size: 16px; line-height: 1.7; }
+      .cr-shots { display: flex; gap: 10px; justify-content: center; margin-bottom: 26px; flex-wrap: wrap; }
+      .cr-shots img { width: 210px; height: 126px; object-fit: cover; border-radius: 6px;
+        border: 1px solid rgba(255,255,255,0.15); box-shadow: 0 6px 22px rgba(0,0,0,0.6); background: #111; }
+      .cr-dev { margin-bottom: 28px; color: #fff; font-size: 18px; line-height: 1.6; }
+      .cr-dev strong { font-size: 26px; letter-spacing: 2px; color: #ffd24d; }
+      .cr-hint { color: #717784; font-size: 13px; letter-spacing: 2px; }
+
       /* ===== Per-view HUD (health, minimap, objective, waypoint, weapon) ===== */
       #huds { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
       .hud { position: absolute; overflow: hidden; font-family: system-ui, sans-serif; }
@@ -369,6 +397,29 @@
       <div class="row">
         <button id="winRestartBtn">Play Again</button>
         <button id="winMenuBtn" class="ghost">Main Menu</button>
+      </div>
+    </div>
+
+    <!-- Win ending: short cutscene, then a credits screen -->
+    <div id="outro" class="hidden">
+      <div id="outroCut" class="outro-stage">
+        <div class="outro-dark"></div>
+        <div class="outro-lines">
+          <h1 class="outro-title">YOU ESCAPED</h1>
+          <p class="outro-story">You found the way out.<br>The Backrooms let you go &mdash; this time.</p>
+        </div>
+        <div class="outro-white"></div>
+      </div>
+      <div id="outroCredits" class="outro-stage hidden">
+        <div class="credits-scroll">
+          <h2 class="cr-title">NO WAY OUT</h2>
+          <p class="cr-blurb">A 3-player split-screen co-op horror escape through the Backrooms.
+            Work together, solve each floor, hold out against the things in the dark, and find the
+            way out &mdash; don't get left behind.</p>
+          <div class="cr-shots"></div>
+          <div class="cr-dev">A game by<br><strong>Mohamed Osama ALbaaja</strong></div>
+          <div class="cr-hint">Press any key to return to the title</div>
+        </div>
       </div>
     </div>
 
