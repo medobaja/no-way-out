@@ -102,28 +102,60 @@ export function buildCharacter({ preset = 'survivor', variant = 'male', color = 
   return g;
 }
 
-// A simple held weapon model (third-person), barrel pointing -Z (forward).
-export function buildWeaponModel(key) {
+// A held weapon model, barrel pointing -Z (forward). The rifle has a barrel,
+// handguard, magazine, pistol grip and a top scope sight. Pass { arms: true,
+// armColor } for the first-person view-model (adds gloved hands + forearms).
+export function buildWeaponModel(key, { arms = false, armColor = 0x4dc3ff } = {}) {
   const g = new THREE.Group();
-  const metal = new THREE.MeshStandardMaterial({ color: 0x2b2b30, roughness: 0.5, metalness: 0.25 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x2b2b30, roughness: 0.5, metalness: 0.35 });
+  const metal2 = new THREE.MeshStandardMaterial({ color: 0x3a3a40, roughness: 0.55, metalness: 0.3 });
   const grip = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.85 });
 
   if (key === 'rifle') {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.10, 0.55), metal); body.position.set(0, 0, -0.12); g.add(body);
-    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.16), grip); stock.position.set(0, -0.02, 0.18); g.add(stock);
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.08), grip); handle.position.set(0, -0.10, 0.0); g.add(handle);
-    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.06), grip); mag.position.set(0, -0.13, -0.10); g.add(mag);
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, 0.4), metal); receiver.position.set(0, 0, -0.05); g.add(receiver);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.34, 10), metal); barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.012, -0.36); g.add(barrel);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.2), metal2); guard.position.set(0, -0.005, -0.22); g.add(guard);
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.18), grip); stock.position.set(0, -0.01, 0.2); g.add(stock);
+    const pgrip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.07), grip); pgrip.position.set(0, -0.1, 0.04); pgrip.rotation.x = -0.25; g.add(pgrip);
+    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.17, 0.07), grip); mag.position.set(0, -0.13, -0.06); mag.rotation.x = -0.2; g.add(mag);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 0.24), metal2); rail.position.set(0, 0.06, -0.06); g.add(rail);
+    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.14, 10), metal); scope.rotation.x = Math.PI / 2; scope.position.set(0, 0.1, -0.04); g.add(scope);
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.012, 10),
+      new THREE.MeshStandardMaterial({ color: 0x123a55, emissive: 0x0a2a44, emissiveIntensity: 0.7, roughness: 0.2 }));
+    lens.rotation.x = Math.PI / 2; lens.position.set(0, 0.1, -0.112); g.add(lens);
   } else { // pistol
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.10, 0.22), metal); body.position.set(0, 0, -0.05); g.add(body);
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.07), grip); handle.position.set(0, -0.11, 0.05); g.add(handle);
+    const slide = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.24), metal); slide.position.set(0, 0.01, -0.05); g.add(slide);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.05, 0.16), metal2); frame.position.set(0, -0.03, -0.02); g.add(frame);
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.07), grip); handle.position.set(0, -0.11, 0.05); handle.rotation.x = 0.2; g.add(handle);
+    const sight = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.02, 0.02), grip); sight.position.set(0, 0.055, -0.13); g.add(sight);
   }
+
+  if (arms) addViewArms(g, armColor, key);
 
   // An empty marker at the barrel tip so tracers can start from the muzzle.
   const muzzle = new THREE.Object3D();
-  muzzle.position.set(0, 0, key === 'rifle' ? -0.42 : -0.18);
+  muzzle.position.set(0, key === 'rifle' ? 0.012 : 0, key === 'rifle' ? -0.53 : -0.18);
   g.add(muzzle);
   g.userData.muzzle = muzzle;
   return g;
+}
+
+// First-person gloved hands + forearms gripping the weapon (sleeves tinted to
+// the player's suit colour). Only added to the view-model, not third-person.
+function addViewArms(g, armColor, key) {
+  const sleeve = new THREE.MeshStandardMaterial({ color: armColor, roughness: 0.7 });
+  const glove = new THREE.MeshStandardMaterial({ color: 0x33343c, roughness: 0.8 }); // grey, distinct from the black gun
+  const forearm = (len) => new THREE.Mesh(new THREE.CapsuleGeometry(0.052, len, 4, 8), sleeve);
+  const hand = (w, h, d) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), glove);
+
+  // Right (trigger) hand on the grip; forearm angles diagonally in from lower-right.
+  const rHand = hand(0.1, 0.1, 0.14); rHand.position.set(0.01, -0.09, 0.03); g.add(rHand);
+  const rArm = forearm(0.42); rArm.position.set(0.11, -0.22, 0.2); rArm.rotation.set(0.92, 0, -0.5); g.add(rArm);
+
+  // Left (support) hand on the handguard; forearm angles diagonally in from lower-left.
+  const lz = key === 'rifle' ? -0.2 : -0.05;
+  const lHand = hand(0.1, 0.1, 0.11); lHand.position.set(-0.02, -0.05, lz); g.add(lHand);
+  const lArm = forearm(0.42); lArm.position.set(-0.13, -0.2, lz + 0.28); lArm.rotation.set(0.92, 0, 0.55); g.add(lArm);
 }
 
 // A radial revive progress ring (billboarded), shown above a downed teammate.

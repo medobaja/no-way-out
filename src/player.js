@@ -80,15 +80,15 @@ export class Player {
     //     own viewport. ---
     this.viewModel = new THREE.Group();
     this.viewModelWeapons = {
-      pistol: buildWeaponModel('pistol'),
-      rifle: buildWeaponModel('rifle'),
+      pistol: buildWeaponModel('pistol', { arms: true, armColor: this.color }),
+      rifle: buildWeaponModel('rifle', { arms: true, armColor: this.color }),
     };
     for (const key of Object.keys(this.viewModelWeapons)) {
       this.viewModelWeapons[key].scale.setScalar(1.3);
       this.viewModel.add(this.viewModelWeapons[key]);
     }
     this.viewModel.visible = false;
-    this._vmOffset = new THREE.Vector3(0.18, -0.18, -0.5);
+    this._vmOffset = new THREE.Vector3(0.13, -0.09, -0.55);
 
     // --- Floating nametag ---
     this.nametag = makeNametag(this.name, this.color);
