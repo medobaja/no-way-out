@@ -311,12 +311,19 @@ function paintShadowFigure() {
   return c;
 }
 
-// The painting catalogue. Mix of classic + creepy; decorations.js picks a few.
+// The painting catalogue — a classic + funny + creepy mix; decorations.js hangs a
+// few per stage. The classics are real public-domain images in public/art/ (frame
+// w/h matches each scan's aspect so nothing stretches); the creepy ones are our
+// own procedural canvas art. (paintPortrait/paintLandscape/paintStillLife above
+// stay defined as ready-made fallbacks if you ever want more procedural classics.)
 export const PAINTINGS = [
-  { title: 'Portrait of a Lady', creepy: false, w: 0.85, h: 1.1, paint: paintPortrait },
-  { title: 'Distant Hills',      creepy: false, w: 1.2,  h: 0.9, paint: paintLandscape },
-  { title: 'Memento Mori',       creepy: false, w: 1.05, h: 0.9, paint: paintStillLife },
-  { title: 'The Watcher',        creepy: true,  w: 0.85, h: 1.1, paint: paintWatcher },
-  { title: 'Do You Trust Me?',   creepy: true,  w: 0.95, h: 0.95, paint: paintSmile },
-  { title: 'The Doorway',        creepy: true,  w: 0.8,  h: 1.1, paint: paintShadowFigure },
+  // Classic masterpieces (public domain — real images)
+  { title: 'Girl with a Pearl Earring', creepy: false, w: 0.93, h: 1.1, url: '/art/pearl_earring.jpg' },
+  { title: 'The Starry Night',           creepy: false, w: 0.83, h: 1.1, url: '/art/starry_night.jpg' },
+  { title: 'American Gothic',            creepy: false, w: 0.92, h: 1.1, url: '/art/american_gothic.jpg' },
+  { title: 'The Scream',                 creepy: true,  w: 0.88, h: 1.1, url: '/art/the_scream.jpg' }, // iconic + eerie
+  // Creepy originals (procedural) for contrast
+  { title: 'The Watcher',      creepy: true, w: 0.85, h: 1.1,  paint: paintWatcher },
+  { title: 'Do You Trust Me?', creepy: true, w: 0.95, h: 0.95, paint: paintSmile },
+  { title: 'The Doorway',      creepy: true, w: 0.8,  h: 1.1,  paint: paintShadowFigure },
 ];
