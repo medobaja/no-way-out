@@ -80,6 +80,9 @@ export class Audio {
   // Event sounds (clip-backed; balanced against the synth bed).
   menuMusic()      { this.startLoop('menu_music', 0.22); }
   stopMenuMusic()  { this.stopLoop('menu_music'); }
+  bossIntro()      { this.play('boss_intro', { gain: 0.7 }); } // the "tung tung" reveal
+  bossMusic()      { this.startLoop('boss_music', 0.34); }     // epic loop during the fight
+  stopBossMusic()  { this.stopLoop('boss_music'); }
   gameStart()      { this.play('game_start', { gain: 0.55 }); }
   killSmall()      { this.play('kill_small', { gain: 0.5 }); }
   playerDeath()    { this.play('death', { gain: 0.6 }); }

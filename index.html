@@ -78,6 +78,16 @@
       #survivetimer.crit .st-time { color: #ff4040; animation: st-pulse 0.6s ease-in-out infinite; }
       @keyframes st-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.14); } }
 
+      /* Boss health bar */
+      #bossbar { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 9;
+        width: min(72vw, 920px); text-align: center; pointer-events: none; }
+      #bossbar.hidden { display: none; }
+      #bossbar .bb-name { font: 800 16px system-ui, sans-serif; letter-spacing: 5px; color: #ffd2c2;
+        text-shadow: 0 0 10px #000, 0 0 18px rgba(170,0,0,0.8); margin-bottom: 5px; }
+      #bossbar .bb-track { height: 15px; background: rgba(0,0,0,0.6); border: 1px solid rgba(255,80,60,0.5);
+        border-radius: 3px; overflow: hidden; box-shadow: 0 0 16px rgba(160,0,0,0.5); }
+      #bossbar .bb-fill { height: 100%; width: 100%; background: linear-gradient(#e84a2a, #9a1810); transition: width 0.12s linear; }
+
       /* ===== Win ending: cutscene -> credits ===== */
       #outro { position: fixed; inset: 0; z-index: 20; font-family: system-ui, sans-serif; }
       #outro.hidden { display: none; }
@@ -300,6 +310,7 @@
     <div id="stagebanner" class="hidden"></div>
     <div id="objective" style="display: none;"></div>
     <div id="survivetimer" class="hidden"><div class="st-label">SURVIVE</div><div class="st-time">2:00</div></div>
+    <div id="bossbar" class="hidden"><div class="bb-name"></div><div class="bb-track"><div class="bb-fill"></div></div></div>
 
     <!-- title-screen background vignette -->
     <div id="menuvignette" class="hidden"></div>

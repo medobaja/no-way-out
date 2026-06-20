@@ -19,6 +19,8 @@ import { DemoController } from './demo.js';
 import { STAGES } from './stages.js';
 import { createObjective } from './objectives.js';
 import { Interactables } from './interactables.js';
+import { createBossArena } from './bossarena.js';
+import { Boss } from './boss.js';
 
 // --- Renderer ---
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -53,6 +55,7 @@ const SOUND_URLS = {
   creepy8: '/sounds/creepy8.mp3', creepy9: '/sounds/creepy9.mp3', creepy10: '/sounds/creepy10.mp3',
   shoot_pistol: '/sounds/shoot_pistol.mp3', shoot_rifle: '/sounds/shoot_rifle.mp3', reload: '/sounds/reload.mp3',
   hurt: '/sounds/hurt.mp3', flashlight: '/sounds/flashlight.mp3', funny1: '/sounds/funny1.mp3', funny2: '/sounds/funny2.mp3',
+  boss_intro: '/sounds/boss_intro.mp3', boss_music: '/sounds/boss_music.mp3',
 };
 let audioUnlocked = false;
 function unlockAudio() {
@@ -673,6 +676,10 @@ function returnToMenu() {
   started = false;
   game.gameOver = false;
   audio.stopAmbience();
+  audio.stopBossMusic();
+  monsters.reset(); // free any live monsters / boss immediately
+  bossEntity = null;
+  bossBarEl.classList.add('hidden');
   audio.menuMusic(); // back to the title loop
   gameOverEl.classList.add('hidden');
   winEl.classList.add('hidden');
@@ -765,6 +772,7 @@ function pollMenuGamepad() {
 // --- Game over + restart ---
 game.onGameOver = () => {
   audio.playerDeath();
+  audio.stopBossMusic(); bossEntity = null; bossBarEl.classList.add('hidden'); // clean boss state so a restart re-runs the intro
   gameOverEl.classList.remove('hidden');
   if (document.pointerLockElement) document.exitPointerLock(); // free the cursor for the button
 };
@@ -821,17 +829,21 @@ function loadStage(n) {
   stageIndex = n;
   const def = STAGES[n];
 
-  // Swap the maze (dark stages dim the panels) and set the lighting mood.
+  // Swap the level: the boss stage is a dedicated open arena, the rest are mazes.
   scene.remove(level.group);
   disposeLevel(level);
-  level = createLevel({ roomsX: def.rooms, roomsZ: def.rooms, dark: !!def.dark });
+  level = def.boss ? createBossArena() : createLevel({ roomsX: def.rooms, roomsZ: def.rooms, dark: !!def.dark });
   scene.add(level.group);
-  applyMood(env, !!def.dark);
+  if (def.boss) { // dramatic arena: dim + dark-red, but bright enough to read the boss
+    env.ambient.intensity = 0.45; env.hemi.intensity = 0.4;
+    scene.fog.color.setHex(0x180a0a); scene.background.setHex(0x180a0a);
+    scene.fog.near = 6; scene.fog.far = 42;
+  } else applyMood(env, !!def.dark);
 
-  // Monsters: clear, re-point to the new level, set the stage's cap.
+  // Monsters: clear, re-point to the new level, set the stage's cap (none on the boss stage).
   monsters.reset();
   monsters.ctx.level = level;
-  monsters.maxActive = def.monsters;
+  monsters.maxActive = def.boss ? 0 : def.monsters;
   monsters.spawnInterval = def.spawnInterval || 7; // survive stages spawn a faster wave
   interactables.set(level.interactables);          // the new level's usable props
 
@@ -853,12 +865,49 @@ function loadStage(n) {
     hittables.push(hit);
   }
 
-  // Medkits + the stage objective (which locks the exit until solved).
+  // Medkits + the stage objective / boss.
   medkits.clear();
   medkits.spawn([level.randomFloorPoint(), level.randomFloorPoint(), level.randomFloorPoint()]);
-  setupObjective(def);
+  if (def.boss) setupBoss(); else setupObjective(def);
 
   showStageBanner(n + 1, def.name);
+}
+
+// ===== Final boss =====
+const bossBarEl  = document.getElementById('bossbar');
+const bossNameEl = bossBarEl.querySelector('.bb-name');
+const bossFillEl = bossBarEl.querySelector('.bb-fill');
+let bossEntity = null;
+
+function setupBoss() {
+  if (objective) { objective.dispose(); objective = null; }
+  game.world.objective = null;       // the boss IS the objective
+  game.exitUnlocked = false; game.exitPoint = null;
+  const hp = 2400 * Math.max(1, game.players.length); // scale to the team size so the fight lasts
+  bossEntity = new Boss(
+    { scene, level, hittables, effects, audio, onDamage: registerDamage, onDefeated: onBossDefeated },
+    level.bossSpawn, hp
+  );
+  monsters.monsters.push(bossEntity); // updated by the MonsterManager loop
+  audio.bossIntro(); audio.sting?.(); // "tung tung" reveal + sting; the boss starts the music after its intro
+  bossNameEl.textContent = bossEntity.name;
+  bossBarEl.classList.remove('hidden');
+}
+
+function onBossDefeated() {
+  bossEntity = null;
+  bossBarEl.classList.add('hidden');
+  audio.stopBossMusic();
+  startOutro(); // beating the boss wins the game
+}
+
+function updateBossBar() {
+  if (bossEntity && !bossEntity.dead) {
+    bossFillEl.style.width = (Math.max(0, bossEntity.health) / bossEntity.maxHealth * 100) + '%';
+    bossBarEl.classList.remove('hidden');
+  } else {
+    bossBarEl.classList.add('hidden');
+  }
 }
 
 // ===== Win ending: a short cutscene that fades to white, then a credits screen =====
@@ -997,10 +1046,11 @@ game.onFrame = (dt) => {
   hudsEl.style.display = showHud ? '' : 'none';
   if (!showHud) sharedPanelEl.style.display = 'none';
   debugEl.style.display = (showDebug && showHud) ? 'block' : 'none';
-  if (!showHud) { surviveTimerEl.classList.add('hidden'); return; }
+  if (!showHud) { surviveTimerEl.classList.add('hidden'); bossBarEl.classList.add('hidden'); return; }
 
-  // --- Big climax countdown (only during the survival stage) ---
+  // --- Big climax countdown (survival stage) + boss health bar (boss stage) ---
   updateSurviveTimer();
+  updateBossBar();
 
   // --- Per-view HUD: health, minimap, objective, waypoint, weapon, damage ---
   updateHuds(dt);

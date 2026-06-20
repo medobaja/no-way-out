@@ -12,4 +12,6 @@ export const STAGES = [
   // Climax: survive SURVIVE_SECONDS (objectives.js) — the objective ramps the
   // swarm (cap 10->14, faster refills) so these are just the opening baseline.
   { name: 'The Way Out',   rooms: 9, monsters: 10, objective: 'survive', spawnInterval: 1.8, dark: true },
+  // The FINAL boss: a dedicated open arena (not a maze) — beating it wins the game.
+  { name: 'Tung Tung Tung Sahur', boss: true },
 ];
