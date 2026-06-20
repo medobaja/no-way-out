@@ -242,14 +242,32 @@ function reachObjective(def, ctx) {
   };
 }
 
-// ---------- survive: stay alive through a timed wave ----------
+// How long the climax survival stage lasts, in seconds. Single knob to tune.
+export const SURVIVE_SECONDS = 120;
+
+// ---------- survive: hold out for SURVIVE_SECONDS against escalating waves ----------
 function surviveObjective(def, ctx) {
-  let t = def.surviveTime || 35;
+  const total = def.surviveTime || SURVIVE_SECONDS;
+  let t = total;
+  const { monsters } = ctx;
   return {
-    update(dt) { t = Math.max(0, t - dt); },
+    kind: 'survive',
+    get timeLeft() { return t; },
+    get total() { return total; },
+    update(dt) {
+      t = Math.max(0, t - dt);
+      // Escalate the swarm as the clock drops: cap 10 -> 14 active, and refills
+      // speed up from every 1.8s to every 0.5s. The cap + fog keep it smooth.
+      if (monsters) {
+        const k = 1 - t / total; // 0 at the start, 1 at the end
+        monsters.maxActive = Math.round(10 + k * 4);
+        monsters.spawnInterval = 1.8 - k * 1.3;
+        monsters.surge = true; // mixed all-types climax spawn mix
+      }
+    },
     get complete() { return t <= 0; },
-    hintText() { return t <= 0 ? DONE_HINT : `SURVIVE the onslaught   ${Math.ceil(t)}s`; },
-    dispose() {},
+    hintText() { return t <= 0 ? DONE_HINT : 'SURVIVE — outlast the swarm'; },
+    dispose() { if (monsters) monsters.surge = false; },
   };
 }
 

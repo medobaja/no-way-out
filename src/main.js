@@ -142,6 +142,8 @@ const sharedPanelEl = document.getElementById('sharedPanel');
 const debugEl      = document.getElementById('debug');
 const objectiveEl  = document.getElementById('objective');
 const stageBannerEl = document.getElementById('stagebanner');
+const surviveTimerEl = document.getElementById('survivetimer');
+const surviveTimeEl  = surviveTimerEl.querySelector('.st-time');
 const menuVignetteEl = document.getElementById('menuvignette');
 const menuHintEl   = document.getElementById('menuhint');
 const screens = {
@@ -281,6 +283,20 @@ function buildHuds(views, H) {
 
 // Green > amber > red as health drops.
 const hpColor = (frac) => (frac > 0.5 ? '#36d158' : frac > 0.25 ? '#e0a92e' : '#e0392e');
+
+// Big centered M:SS countdown — shown only on the survival climax stage.
+function updateSurviveTimer() {
+  const obj = game.world && game.world.objective;
+  if (obj && obj.kind === 'survive' && !obj.complete) {
+    const s = Math.ceil(obj.timeLeft);
+    surviveTimeEl.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    surviveTimerEl.classList.remove('hidden');
+    surviveTimerEl.classList.toggle('crit', obj.timeLeft <= 10);
+    surviveTimerEl.classList.toggle('low', obj.timeLeft > 10 && obj.timeLeft <= 30);
+  } else {
+    surviveTimerEl.classList.add('hidden');
+  }
+}
 
 // Refresh every HUD's live values once per frame.
 function updateHuds(dt) {
@@ -768,7 +784,7 @@ let objective = null;
 // Set up the current stage's puzzle (spawns its pickups) and lock the exit.
 function setupObjective(def) {
   if (objective) objective.dispose();
-  objective = createObjective(def, { level, scene, audio });
+  objective = createObjective(def, { level, scene, audio, monsters });
   game.world.objective = objective;
   game.exitUnlocked = ((def.objective || 'none') === 'none');
   level.setExitLocked(!game.exitUnlocked);
@@ -906,7 +922,10 @@ game.onFrame = (dt) => {
   hudsEl.style.display = showHud ? '' : 'none';
   if (!showHud) sharedPanelEl.style.display = 'none';
   debugEl.style.display = (showDebug && showHud) ? 'block' : 'none';
-  if (!showHud) return;
+  if (!showHud) { surviveTimerEl.classList.add('hidden'); return; }
+
+  // --- Big climax countdown (only during the survival stage) ---
+  updateSurviveTimer();
 
   // --- Per-view HUD: health, minimap, objective, waypoint, weapon, damage ---
   updateHuds(dt);

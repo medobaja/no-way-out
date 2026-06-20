@@ -368,6 +368,7 @@ export class MonsterManager {
     this.spawnInterval = 7;   // slow trickle
     this.spawnTimer = 2.0;
     this.specials = true;     // include the Mimic + Stalker in the spawn mix
+    this.surge = false;       // climax mode: mixed all-types swarm (set by survive objective)
   }
 
   get count() { return this.monsters.length; }
@@ -382,6 +383,7 @@ export class MonsterManager {
     }
     this.monsters = [];
     this.spawnTimer = 1.0;
+    this.surge = false; // each stage starts calm; the survive objective re-enables it
   }
 
   spawn(typeKey, position) {
@@ -414,6 +416,16 @@ export class MonsterManager {
   // two, otherwise a regular Wanderer/Crawler.
   _spawnOne(players) {
     const pos = this._spawnPoint(players);
+    if (this.specials && this.surge) {
+      // Climax: a mix of ALL types — up to 2 stalkers + a few mimics in the swarm.
+      const stalkers = this.monsters.reduce((n, m) => n + (m.kind === 'stalker' ? 1 : 0), 0);
+      const mimics = this.monsters.reduce((n, m) => n + (m.kind === 'mimic' ? 1 : 0), 0);
+      const r = Math.random();
+      if (stalkers < 2 && r < 0.14) { this.monsters.push(new Stalker(this.ctx, pos)); return; }
+      if (mimics < 3 && r < 0.26) { this.monsters.push(new Mimic(this.ctx, pos)); return; }
+      this.spawn(Math.random() < 0.5 ? 'wanderer' : 'crawler', pos);
+      return;
+    }
     if (this.specials) {
       const hasStalker = this.monsters.some((m) => m.kind === 'stalker');
       if (!hasStalker) { this.monsters.push(new Stalker(this.ctx, pos)); return; }
