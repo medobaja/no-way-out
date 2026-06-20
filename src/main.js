@@ -18,6 +18,7 @@ import { Audio } from './audio.js';
 import { DemoController } from './demo.js';
 import { STAGES } from './stages.js';
 import { createObjective } from './objectives.js';
+import { Interactables } from './interactables.js';
 
 // --- Renderer ---
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -68,7 +69,9 @@ const monsters = new MonsterManager({ scene, level, hittables, effects, audio, o
 monsters.maxActive = STAGES[0].monsters;
 const medkits = new MedkitManager({ scene, audio });
 medkits.spawn([level.randomFloorPoint(), level.randomFloorPoint(), level.randomFloorPoint()]);
-game.world = { effects, monsters, medkits, combat: { raycaster: new THREE.Raycaster(), hittables, effects, audio, onHit: registerDamage } };
+const interactables = new Interactables(audio);
+interactables.set(level.interactables);
+game.world = { effects, monsters, medkits, interactables, combat: { raycaster: new THREE.Raycaster(), hittables, effects, audio, onHit: registerDamage } };
 game.exitPoint = level.exitPoint;
 
 // --- Character-select options (what each player can pick in the lobby) ---
@@ -813,6 +816,7 @@ function loadStage(n) {
   monsters.ctx.level = level;
   monsters.maxActive = def.monsters;
   monsters.spawnInterval = def.spawnInterval || 7; // survive stages spawn a faster wave
+  interactables.set(level.interactables);          // the new level's usable props
 
   // Rebuild the shootable list (level solids + player hitboxes) and respawn players.
   hittables.length = 0;
@@ -923,7 +927,16 @@ game.onFrame = (dt) => {
       }
     }
     if (show) { pr.textContent = `Hold E to revive ${name}`; pr.style.display = 'block'; }
-    else { pr.style.display = 'none'; }
+    else {
+      // No revive nearby — show an interaction prompt if standing by a usable prop.
+      let useText = '';
+      if (!isBot && !pl.downed && game.world.interactables) {
+        const it = game.world.interactables.nearest(pl.body.position.x, pl.body.position.z);
+        if (it) useText = it.prompt;
+      }
+      if (useText) { pr.textContent = useText; pr.style.display = 'block'; }
+      else pr.style.display = 'none';
+    }
   });
 
   // --- Debug panel (toggle with `) ---

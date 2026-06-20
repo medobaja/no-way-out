@@ -252,11 +252,12 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
     return tileCenter(i, j);
   }
 
-  // --- Set-dressing: graffiti, stains, props (decorative; disposed with group) ---
-  addDecorations({ group, TILE, WALL_H, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint, colliders: propColliders });
+  // --- Set-dressing: graffiti, stains, props (decorative) + interactive props ---
+  const interactables = [];
+  addDecorations({ group, TILE, WALL_H, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint, colliders: propColliders, interactables });
 
   return {
-    group, collide, randomFloorPoint, spawnPoints, exitPoint, setExitLocked,
+    group, collide, randomFloorPoint, spawnPoints, exitPoint, setExitLocked, interactables,
     solids: [floor, ceiling, walls],
     bounds: { minX: 0, maxX: worldW, minZ: 0, maxZ: worldD },
     ceilingY: WALL_H,

@@ -4,6 +4,7 @@
 // the level's group so they're disposed with it. Props are decorative only (no
 // collision) — clutter you walk past, like the real Backrooms.
 import * as THREE from 'three';
+import { makeWallButton, makeRadio, makeTV, makeFramedPainting, PAINTINGS } from './interactables.js';
 
 const GRAFFITI = [
   'HELP', 'DO YOU TRUST ME?', 'HERE', 'NO WAY OUT', 'TURN BACK',
@@ -12,7 +13,7 @@ const GRAFFITI = [
 
 // ctx = { group, TILE, WALL_H, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint }
 export function addDecorations(ctx) {
-  const { group, TILE, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint, colliders } = ctx;
+  const { group, TILE, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint, colliders, interactables } = ctx;
 
   // Keep set-dressing away from the spawn area and the exit.
   const blocked = (i, j) => {
@@ -57,6 +58,26 @@ export function addDecorations(ctx) {
     group.add(mesh);
   }
 
+  // --- Framed paintings (a few classic + creepy ones, hung at eye level) ---
+  const nPaint = Math.min(7, Math.max(3, Math.round(area / 150)));
+  const picks = shuffle(PAINTINGS.slice());
+  for (let n = 0; n < nPaint && fi < faces.length; n++, fi++) {
+    const spec = picks[n % picks.length];
+    const g = makeFramedPainting(spec);
+    placeOnFace(g, faces[fi], TILE, 1.7);
+    group.add(g);
+  }
+
+  // --- Wall buttons (interactive: press E to play a sound + flash a light) ---
+  const nBtn = Math.min(4, Math.max(2, Math.round(area / 240)));
+  for (let n = 0; n < nBtn && fi < faces.length; n++, fi++) {
+    const desc = makeWallButton(n % 2);
+    placeOnFace(desc.group, faces[fi], TILE, 1.25);
+    desc.x = desc.group.position.x; desc.z = desc.group.position.z;
+    group.add(desc.group);
+    if (interactables) interactables.push(desc);
+  }
+
   // --- Floor stains + props on random open floor tiles ---
   const tiles = floorTiles.filter(([i, j]) => !blocked(i, j));
   shuffle(tiles);
@@ -88,6 +109,20 @@ export function addDecorations(ctx) {
     prop.rotation.y = Math.random() * Math.PI * 2;
     group.add(prop);
     if (colliders) colliders.push({ x: s.x, z: s.z, r: cr }); // make it solid
+  }
+
+  // --- Interactive floor props: an old radio and a TV (solid; press E to use) ---
+  const floorProps = [makeRadio(), makeTV()];
+  if (area > 420) floorProps.push(Math.random() < 0.5 ? makeRadio() : makeTV()); // an extra on big mazes
+  for (const desc of floorProps) {
+    if (ti >= tiles.length) break;
+    const s = tileSpot();
+    desc.group.position.set(s.x, 0, s.z);
+    desc.group.rotation.y = Math.random() * Math.PI * 2;
+    desc.x = s.x; desc.z = s.z;
+    group.add(desc.group);
+    if (desc.solid && colliders) colliders.push({ x: s.x, z: s.z, r: desc.collideR });
+    if (interactables) interactables.push(desc);
   }
 }
 
