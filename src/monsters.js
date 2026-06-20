@@ -5,7 +5,7 @@
 // damage through the same takeDamage(amount, point) interface as everything
 // else, and deal damage to players on attack. A manager caps the active count.
 import * as THREE from 'three';
-import { Mimic, Stalker } from './specialmonsters.js';
+import { Mimic, Stalker, CorpseAmbusher } from './specialmonsters.js';
 import { bakeByMaterial, segment, disposeGroup, seenByAny } from './monsterutil.js';
 
 export const MONSTER_TYPES = {
@@ -369,6 +369,7 @@ export class MonsterManager {
     this.spawnTimer = 2.0;
     this.specials = true;     // include the Mimic + Stalker in the spawn mix
     this.surge = false;       // climax mode: mixed all-types swarm (set by survive objective)
+    this.corpseSpawned = false; // at most one corpse-ambusher per stage
   }
 
   get count() { return this.monsters.length; }
@@ -384,6 +385,7 @@ export class MonsterManager {
     this.monsters = [];
     this.spawnTimer = 1.0;
     this.surge = false; // each stage starts calm; the survive objective re-enables it
+    this.corpseSpawned = false;
   }
 
   spawn(typeKey, position) {
@@ -429,6 +431,9 @@ export class MonsterManager {
     if (this.specials) {
       const hasStalker = this.monsters.some((m) => m.kind === 'stalker');
       if (!hasStalker) { this.monsters.push(new Stalker(this.ctx, pos)); return; }
+      if (!this.corpseSpawned) { // one hidden corpse-ambusher, lying in wait
+        this.corpseSpawned = true; this.monsters.push(new CorpseAmbusher(this.ctx, pos)); return;
+      }
       const mimics = this.monsters.reduce((n, m) => n + (m.kind === 'mimic' ? 1 : 0), 0);
       if (mimics < 2 && Math.random() < 0.3) { this.monsters.push(new Mimic(this.ctx, pos)); return; }
     }

@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { buildCharacter, makeNametag, buildWeaponModel } from './characters.js';
 import { bakeByMaterial, seenByAny } from './monsterutil.js';
+import { makeBody } from './decorations.js';
 
 const PRESETS = ['detective', 'soldier', 'medic', 'survivor'];
 const COLORS = [0xff5a4d, 0x4dc3ff, 0x8aff5a, 0xffd24d, 0xc06bff, 0xff8a3a];
@@ -299,6 +300,140 @@ export class Stalker {
     const i = this.ctx.hittables.indexOf(this.hitMesh);
     if (i >= 0) this.ctx.hittables.splice(i, 1);
     this.ctx.effects.blood(this.group.position.clone().setY(1.2));
+    this.ctx.audio?.monsterDie?.();
+    this.ctx.audio?.killConfirm?.();
+    this.ctx.scene.remove(this.group);
+  }
+}
+
+// ===================== CORPSE AMBUSHER =====================
+// Lies perfectly still — identical to a decoration corpse — then SPRINGS UP with a
+// scare sting when a player gets close, or passes nearby without looking at it.
+// Shooting the "corpse" also wakes it. At most one per stage.
+export class CorpseAmbusher {
+  constructor(ctx, position) {
+    this.ctx = ctx;
+    this.kind = 'corpse';
+    this.dead = false;
+    this.risen = false;
+    this.health = 80; this.maxHealth = 80;
+    this.attackTimer = 0; this._flash = 0; this._knockVel = { x: 0, z: 0 };
+    this._riseAnim = 0;
+    this.speed = 4.7; this.damage = 16; this.attackRange = 1.9; this.attackCooldown = 1.1; this.knockback = 3.0;
+
+    this.group = new THREE.Group();
+    this.disguise = makeBody();                 // looks exactly like the decoration corpses
+    this.group.add(this.disguise);
+    this.risenForm = this._buildRisen();        // hidden until it springs
+    this.risenForm.visible = false;
+    this.group.add(this.risenForm);
+
+    this.headMinY = 1.4;                         // headshots only land once it's standing
+    this.hitMesh = invisibleHitbox(this, 0.5, 1.0, 0.7); // covers the lying body AND the risen form
+    this.group.add(this.hitMesh);
+    ctx.hittables.push(this.hitMesh);
+
+    this.group.position.set(position.x, 0, position.z);
+    this.group.rotation.y = Math.random() * Math.PI * 2; // a corpse lies at any angle
+    ctx.scene.add(this.group);
+  }
+
+  _buildRisen() { // a pallid, hunched, reanimated corpse with glowing eyes + clawing arms
+    const g = new THREE.Group();
+    const flesh = new THREE.MeshStandardMaterial({ color: 0x6a5848, roughness: 0.96 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x241c20, roughness: 0.96 });
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffcf3a, emissive: 0xffae00, emissiveIntensity: 2.6 });
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 0.85, 6, 10), dark); torso.position.y = 0.95; torso.rotation.x = 0.18; g.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), flesh); head.position.set(0, 1.58, 0.1); head.scale.set(1, 1.1, 0.95); g.add(head);
+    const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshStandardMaterial({ color: 0x0a0506, roughness: 1 }));
+    jaw.position.set(0, 1.46, -0.1); jaw.scale.set(0.7, 1.3, 0.5); g.add(jaw); // gaping mouth
+    for (const sx of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), eyeMat); eye.position.set(sx * 0.08, 1.62, -0.06); g.add(eye);
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.8, 4, 8), dark); arm.position.set(sx * 0.33, 1.0, 0.16); arm.rotation.x = -0.8; g.add(arm);
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.8, 4, 8), dark); leg.position.set(sx * 0.13, 0.45, 0); g.add(leg);
+    }
+    return g;
+  }
+
+  takeDamage(amount, point, dir) {
+    if (this.dead) return;
+    if (!this.risen) this._springUp(); // shooting the "corpse" wakes it
+    this.health -= amount;
+    this._flash = 0.08;
+    if (dir) { const hl = Math.hypot(dir.x, dir.z) || 1; this._knockVel.x += (dir.x / hl) * this.knockback; this._knockVel.z += (dir.z / hl) * this.knockback; }
+    if (this.health <= 0) this._die();
+  }
+
+  _springUp() {
+    if (this.risen) return;
+    this.risen = true;
+    this.disguise.visible = false;
+    this.risenForm.visible = true;
+    this._riseAnim = 0.35; // a quick stand-up jolt
+    this.ctx.audio?.sting?.();
+    this.ctx.audio?.growl?.();
+  }
+
+  update(dt, players) {
+    if (this.dead) return;
+    if (this._flash > 0) this._flash -= dt;
+    const pos = this.group.position;
+    const { nearest, nd } = nearestLiving(players, pos);
+    if (!nearest) return;
+
+    if (!this.risen) {
+      // Spring when right on top of it, OR nearby while it's not being looked at
+      // (you walked past / turned your back). Otherwise lie perfectly still.
+      const seen = seenByAny(pos, players, this.ctx.level, 30, Math.cos(1.0));
+      if (nd < 2.0 || (nd < 3.8 && !seen)) this._springUp();
+      return;
+    }
+
+    // Risen: a fast rusher that lunges and claws.
+    this.attackTimer -= dt;
+    if (nd <= this.attackRange) {
+      this._face(nearest.body.position.x - pos.x, nearest.body.position.z - pos.z);
+      if (this.attackTimer <= 0) {
+        this.attackTimer = this.attackCooldown;
+        const ax = nearest.body.position.x - pos.x, az = nearest.body.position.z - pos.z;
+        const al = Math.hypot(ax, az) || 1;
+        nearest.takeDamage(this.damage, null, { x: ax / al, z: az / al });
+        this.ctx.effects.blood(nearest.body.position.clone().setY(1.1));
+        this.ctx.audio?.monsterHit?.();
+        this.ctx.onDamage?.({ amount: this.damage, point: nearest.body.position.clone().setY(1.4), attacker: this, target: nearest });
+      }
+    } else {
+      this._moveToward(nearest.body.position.x, nearest.body.position.z, this.speed, dt);
+    }
+
+    if (this._riseAnim > 0) { this._riseAnim -= dt; this.risenForm.scale.setScalar(1 + Math.max(0, this._riseAnim) * 0.8); } // spring-up pop
+    else this.risenForm.scale.setScalar(1);
+
+    this._applyKnockback(dt);
+    const c = this.ctx.level.collide(pos.x, pos.z, 0.45);
+    pos.x = c.x; pos.z = c.z;
+  }
+
+  _moveToward(tx, tz, speed, dt) {
+    const pos = this.group.position;
+    let dx = tx - pos.x, dz = tz - pos.z; const d = Math.hypot(dx, dz);
+    if (d > 0.001) { dx /= d; dz /= d; pos.x += dx * speed * dt; pos.z += dz * speed * dt; this._face(dx, dz); }
+  }
+  _face(dx, dz) { if (dx || dz) this.group.rotation.y = Math.atan2(-dx, -dz); }
+  _applyKnockback(dt) {
+    const pos = this.group.position;
+    if (!this._knockVel.x && !this._knockVel.z) return;
+    pos.x += this._knockVel.x * dt; pos.z += this._knockVel.z * dt;
+    const decay = Math.max(0, 1 - dt * 10);
+    this._knockVel.x *= decay; this._knockVel.z *= decay;
+    if (Math.abs(this._knockVel.x) < 0.01) this._knockVel.x = 0;
+    if (Math.abs(this._knockVel.z) < 0.01) this._knockVel.z = 0;
+  }
+  _die() {
+    this.dead = true;
+    const i = this.ctx.hittables.indexOf(this.hitMesh);
+    if (i >= 0) this.ctx.hittables.splice(i, 1);
+    this.ctx.effects.blood(this.group.position.clone().setY(1.0));
     this.ctx.audio?.monsterDie?.();
     this.ctx.audio?.killConfirm?.();
     this.ctx.scene.remove(this.group);

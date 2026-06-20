@@ -307,10 +307,11 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
 
   // --- Set-dressing: graffiti, stains, props (decorative) + interactive props ---
   const interactables = [];
-  addDecorations({ group, TILE, WALL_H, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint, colliders: propColliders, interactables });
+  const corpses = []; // invisible per-corpse hit colliders (main.js wires the damage targets)
+  addDecorations({ group, TILE, WALL_H, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint, colliders: propColliders, interactables, corpses });
 
   return {
-    group, collide, groundHeightAt, losClear, randomFloorPoint, spawnPoints, exitPoint, setExitLocked, interactables,
+    group, collide, groundHeightAt, losClear, randomFloorPoint, spawnPoints, exitPoint, setExitLocked, interactables, corpses,
     solids: [floor, ceiling, walls],
     bounds: { minX: 0, maxX: worldW, minZ: 0, maxZ: worldD },
     ceilingY: WALL_H,

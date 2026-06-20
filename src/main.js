@@ -844,6 +844,14 @@ function loadStage(n) {
     p.reset();
     hittables.push(...p.hitMeshes);
   });
+  // Decoration corpses are shootable — shots splat blood and chip away their HP.
+  for (const hit of level.corpses) {
+    hit.userData.target = {
+      hp: 40,
+      takeDamage(dmg) { this.hp -= dmg; if (this.hp <= 0) { const i = hittables.indexOf(hit); if (i >= 0) hittables.splice(i, 1); } },
+    };
+    hittables.push(hit);
+  }
 
   // Medkits + the stage objective (which locks the exit until solved).
   medkits.clear();

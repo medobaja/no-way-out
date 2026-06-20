@@ -25,7 +25,7 @@ const GRAFFITI = [
 
 // ctx = { group, TILE, WALL_H, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint }
 export function addDecorations(ctx) {
-  const { group, TILE, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint, colliders, interactables } = ctx;
+  const { group, TILE, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint, colliders, interactables, corpses } = ctx;
 
   // Keep set-dressing away from the spawn area and the exit.
   const blocked = (i, j) => {
@@ -125,6 +125,16 @@ export function addDecorations(ctx) {
     }
     p.g.position.set(s.x, 0, s.z);
     p.g.rotation.y = Math.random() * Math.PI * 2;
+    if (p.body && corpses) { // an invisible collider so shooting the corpse reacts (matches its orientation)
+      const hit = new THREE.Mesh(
+        new THREE.BoxGeometry(1.5, 0.55, 0.75),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false })
+      );
+      hit.position.set(s.x, 0.28, s.z);
+      hit.rotation.y = p.g.rotation.y;
+      group.add(hit);
+      corpses.push(hit);
+    }
     let box = p.box;
     if (p.kind === 'barrel' && Math.random() < 0.3) { // knocked onto its side
       p.g.rotation.z = Math.PI / 2; p.g.position.y = 0.27;
@@ -310,7 +320,7 @@ function makeClutter() { // scattered papers + a crumpled ball (flat, no collisi
   ball.position.set((Math.random() - 0.5) * 0.4, 0.06, (Math.random() - 0.5) * 0.4); g.add(ball);
   return g;
 }
-function makeBody() {
+export function makeBody() { // a slumped corpse — also reused by the corpse-ambusher disguise
   const g = new THREE.Group();
   const skin = new THREE.MeshStandardMaterial({ color: 0x8f6f52, roughness: 0.95 });
   const cloth = new THREE.MeshStandardMaterial({ color: jitterColor(0x2c2b34, 12), roughness: 0.97 });
