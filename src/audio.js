@@ -36,10 +36,29 @@ export class Audio {
     src.start();
     return { src, g };
   }
+  // Loop a clip SEAMLESSLY: meme mp3s usually carry leading/trailing silence, so
+  // we loop only the non-silent content region — no gap/pause between repeats.
   startLoop(name, gain = 0.4) {
-    if (this.loops[name]) return;
-    const node = this.play(name, { gain, loop: true });
-    if (node) this.loops[name] = node;
+    if (this.loops[name] || !this.ctx || !this.clips[name]) return;
+    const buffer = this.clips[name];
+    const { start, end } = this._contentBounds(buffer);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true; src.loopStart = start; src.loopEnd = end;
+    const g = this.ctx.createGain(); g.gain.value = gain;
+    src.connect(g); g.connect(this.master);
+    src.start(0, start); // begin at the content start (skip leading silence)
+    this.loops[name] = { src, g };
+  }
+
+  // First/last non-silent sample (seconds) → the loop region, padded a touch.
+  _contentBounds(buffer) {
+    const data = buffer.getChannelData(0), n = data.length, thresh = 0.004, sr = buffer.sampleRate;
+    let a = 0, b = n - 1;
+    while (a < n && Math.abs(data[a]) < thresh) a++;
+    while (b > a && Math.abs(data[b]) < thresh) b--;
+    if (a >= b) return { start: 0, end: buffer.duration }; // all quiet → loop the whole thing
+    return { start: Math.max(0, a / sr - 0.005), end: Math.min(buffer.duration, (b + 1) / sr + 0.005) };
   }
   stopLoop(name) {
     const node = this.loops[name];
@@ -47,7 +66,7 @@ export class Audio {
   }
 
   // Event sounds (clip-backed; balanced against the synth bed).
-  menuMusic()      { this.startLoop('menu_music', 0.3); }
+  menuMusic()      { this.startLoop('menu_music', 0.22); }
   stopMenuMusic()  { this.stopLoop('menu_music'); }
   gameStart()      { this.play('game_start', { gain: 0.55 }); }
   killSmall()      { this.play('kill_small', { gain: 0.5 }); }
