@@ -13,105 +13,89 @@ export const CHARACTER_PRESETS = [
   { key: 'survivor',  name: 'Survivor',  blurb: 'Scrappy underdog' },
 ];
 
-const SKIN = 0xd9a273;
-
 function mat(color, roughness = 0.75) {
   return new THREE.MeshStandardMaterial({ color, roughness });
-}
-function box(w, h, d, color) {
-  return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
 }
 function darken(hex, factor) {
   return new THREE.Color(hex).multiplyScalar(factor).getHex();
 }
+const bx = (w, h, d, material) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
 
-// A limb that hangs from a pivot, so rotating the pivot swings it naturally.
-function limb(pivotX, pivotY, w, h, d, color) {
+// A suit leg/arm that hangs from a pivot (so rotating the pivot swings it for the
+// walk animation), with a dark boot/glove cap at the end.
+function suitLimb(pivotX, pivotY, w, d, len, capLen, suitMat, capMat) {
   const pivot = new THREE.Group();
   pivot.position.set(pivotX, pivotY, 0);
-  const mesh = box(w, h, d, color);
-  mesh.position.y = -h / 2; // hang downward from the pivot
-  pivot.add(mesh);
+  const limbLen = len - capLen;
+  const limbMesh = bx(w, limbLen, d, suitMat); limbMesh.position.y = -limbLen / 2;
+  const cap = bx(w * 1.08, capLen, d * 1.18, capMat); cap.position.set(0, -limbLen - capLen / 2, d * 0.1);
+  pivot.add(limbMesh, cap);
   return pivot;
 }
 
-// Build a character standing on the floor (feet at y=0), facing -Z, ~1.75m tall.
-// Animatable parts are stored on group.userData.parts.
+// Build a HAZMAT EXPLORER standing on the floor (feet at y=0), facing -Z, ~1.8m
+// tall: full-body suit tinted the player's colour, hood + gas-mask (dark lenses +
+// respirator) covering the face, dark boots/gloves. Low-poly + shared materials
+// to stay cheap across 3 split-screen views. Animatable parts in userData.parts.
 export function buildCharacter({ preset = 'survivor', variant = 'male', color = 0xffffff } = {}) {
   const g = new THREE.Group();
   const female = variant === 'female';
-  const shoulder = female ? 0.42 : 0.52;
-
-  const legH = 0.8, torsoH = 0.62;
+  const shoulder = female ? 0.44 : 0.54;
+  const legH = 0.8, torsoH = 0.62, armH = 0.58;
   const torsoTop = legH + torsoH; // 1.42
-  const headY = torsoTop + 0.18;  // 1.6
-  const legColor = 0x33343a;
-  const armH = 0.58;
+  const headY = torsoTop + 0.2;   // ~1.62
 
-  // Legs + arms hang from pivots (hip / shoulder).
-  const lLeg = limb(-0.13, legH, 0.18, legH, 0.22, legColor);
-  const rLeg = limb(0.13, legH, 0.18, legH, 0.22, legColor);
-  const lArm = limb(-(shoulder / 2 + 0.08), torsoTop, 0.12, armH, 0.16, color);
-  const rArm = limb(shoulder / 2 + 0.08, torsoTop, 0.12, armH, 0.16, color);
+  // Shared materials (a handful per character, reused across its meshes).
+  const suitMat = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x191a1f, roughness: 0.85 }); // boots/gloves/straps
+  const maskMat = new THREE.MeshStandardMaterial({ color: 0x232429, roughness: 0.5, metalness: 0.12 });
+  const lensMat = new THREE.MeshStandardMaterial({ color: 0x0b0d11, roughness: 0.2, metalness: 0.18 });
+
+  // Legs (suit + boots) and arms (suit + gloves) hang from pivots.
+  const lLeg = suitLimb(-0.14, legH, 0.21, 0.25, legH, 0.15, suitMat, darkMat);
+  const rLeg = suitLimb(0.14, legH, 0.21, 0.25, legH, 0.15, suitMat, darkMat);
+  const lArm = suitLimb(-(shoulder / 2 + 0.07), torsoTop, 0.15, 0.17, armH, 0.13, suitMat, darkMat);
+  const rArm = suitLimb(shoulder / 2 + 0.07, torsoTop, 0.15, 0.17, armH, 0.13, suitMat, darkMat);
   g.add(lLeg, rLeg, lArm, rArm);
 
-  // Right-hand anchor at the TIP of the right arm. A weapon parents to this so it
-  // looks genuinely held — it follows the arm wherever it's posed.
-  const rHand = new THREE.Group();
-  rHand.position.set(0, -armH, 0);
-  rArm.add(rHand);
+  // Right-hand anchor at the tip of the right arm (a weapon parents here).
+  const rHand = new THREE.Group(); rHand.position.set(0, -armH, 0); rArm.add(rHand);
 
-  // Torso (clothing — tinted by the player's colour)
-  const torso = box(shoulder, torsoH, 0.28, color);
-  torso.position.set(0, legH + torsoH / 2, 0);
-  g.add(torso);
+  // Baggy suit torso.
+  const torso = bx(shoulder + 0.04, torsoH, 0.32, suitMat); torso.position.set(0, legH + torsoH / 2, 0); g.add(torso);
 
-  // Head + a dark "face" strip on the front
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 12), mat(SKIN));
-  head.position.set(0, headY, 0);
-  g.add(head);
-  const face = box(0.2, 0.05, 0.02, 0x26242a);
-  face.position.set(0, headY + 0.02, -0.17);
-  g.add(face);
+  // Neck seal between torso and hood.
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.17, 0.13, 12), mat(darken(color, 0.7)));
+  neck.position.set(0, torsoTop + 0.03, 0); g.add(neck);
 
-  // Preset-specific extras
-  if (preset === 'detective') {
-    const hatColor = 0x2c2620;
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.03, 16), mat(hatColor));
-    brim.position.set(0, headY + 0.16, 0); g.add(brim);
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.16, 16), mat(hatColor));
-    crown.position.set(0, headY + 0.25, 0); g.add(crown);
-    const coat = box(shoulder + 0.06, 0.5, 0.34, darken(color, 0.7));
-    coat.position.set(0, legH + 0.1, 0); g.add(coat);
-  } else if (preset === 'soldier') {
-    const gear = 0x4a4a40;
-    const lp = box(0.16, 0.12, 0.24, gear); lp.position.set(-(shoulder / 2 + 0.05), torsoTop - 0.04, 0);
-    const rp = box(0.16, 0.12, 0.24, gear); rp.position.set(shoulder / 2 + 0.05, torsoTop - 0.04, 0);
-    g.add(lp, rp);
-    const helmet = new THREE.Mesh(
-      new THREE.SphereGeometry(0.2, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat(gear)
-    );
-    helmet.position.set(0, headY + 0.06, 0); g.add(helmet);
+  // Hood (suit) + gas mask (dark face with two round lenses + a respirator filter).
+  const hood = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 14), suitMat);
+  hood.position.set(0, headY, 0); hood.scale.set(1.0, 1.12, 1.0); g.add(hood);
+  const maskFace = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 12), maskMat);
+  maskFace.scale.set(1, 0.95, 0.74); maskFace.position.set(0, headY - 0.03, -0.07); g.add(maskFace);
+  for (const sx of [-1, 1]) {
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 14), lensMat);
+    lens.rotation.x = Math.PI / 2; lens.position.set(sx * 0.072, headY + 0.01, -0.185); g.add(lens);
+  }
+  const filter = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.072, 0.13, 12), maskMat);
+  filter.rotation.x = Math.PI / 2; filter.position.set(0, headY - 0.1, -0.15); g.add(filter);
+
+  // Preset accents — small, since the suit COLOUR is the main identity.
+  if (preset === 'soldier') {
+    const vest = bx(shoulder + 0.1, 0.42, 0.36, mat(darken(color, 0.45))); vest.position.set(0, legH + 0.22, 0); g.add(vest);
+    for (const sx of [-1, 1]) { const pad = bx(0.17, 0.1, 0.21, darkMat); pad.position.set(sx * (shoulder / 2 + 0.03), torsoTop - 0.03, 0); g.add(pad); }
   } else if (preset === 'medic') {
-    const cross = 0xffffff;
-    const v = box(0.08, 0.22, 0.02, cross); v.position.set(0, legH + torsoH - 0.12, -0.15);
-    const h = box(0.22, 0.08, 0.02, cross); h.position.set(0, legH + torsoH - 0.12, -0.15);
+    const cm = mat(0xffffff);
+    const v = bx(0.08, 0.24, 0.02, cm); v.position.set(0, legH + torsoH / 2, -0.18);
+    const h = bx(0.22, 0.08, 0.02, cm); h.position.set(0, legH + torsoH / 2, -0.18);
     g.add(v, h);
-    const band = box(0.38, 0.06, 0.38, cross); band.position.set(0, headY + 0.05, 0); g.add(band);
-  } else { // survivor — simple cap
-    const capColor = darken(color, 0.6);
-    const cap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(capColor)
-    );
-    cap.position.set(0, headY + 0.06, 0); g.add(cap);
-    const bill = box(0.22, 0.04, 0.16, capColor); bill.position.set(0, headY + 0.06, -0.18); g.add(bill);
+  } else if (preset === 'detective') {
+    for (const s of [-1, 1]) { const strap = bx(0.05, 0.52, 0.02, darkMat); strap.position.set(0, legH + 0.25, -0.17); strap.rotation.z = s * 0.5; g.add(strap); }
+  } else { // survivor — a small backpack
+    const pack = bx(0.34, 0.42, 0.2, mat(darken(color, 0.5))); pack.position.set(0, legH + 0.32, 0.24); g.add(pack);
   }
 
-  if (female) {
-    const tail = box(0.1, 0.3, 0.1, 0x3a2a1a); tail.position.set(0, headY - 0.05, 0.17);
-    g.add(tail);
-    g.scale.setScalar(0.94);
-  }
+  if (female) g.scale.setScalar(0.95);
 
   // Expose the swingable parts for the walk animation + the weapon hand anchor.
   g.userData.parts = { lLeg, rLeg, lArm, rArm, rHand };
