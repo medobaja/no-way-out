@@ -6,6 +6,7 @@
 // else, and deal damage to players on attack. A manager caps the active count.
 import * as THREE from 'three';
 import { Mimic, Stalker } from './specialmonsters.js';
+import { bakeByMaterial, segment, disposeGroup, seenByAny } from './monsterutil.js';
 
 export const MONSTER_TYPES = {
   wanderer: {
@@ -26,7 +27,7 @@ const MONSTER_RADIUS = 0.5; // for grid collision
 // An invisible collider that COVERS the whole model so a shot anywhere registers.
 // It's the only mesh added to the hittables list (raycast target).
 function hitCollider(target, geometry, y) {
-  const m = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+  const m = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }));
   m.position.y = y; m.userData.target = target;
   return m;
 }
@@ -49,6 +50,14 @@ class Monster {
     this._bob = Math.random() * Math.PI * 2;
     this._growlTimer = rand(2, 5);
 
+    // --- Behaviour role: how it approaches you (varied so the pack isn't a
+    // single head-on blob). charger = straight in; flanker = arcs in from the
+    // side; ambusher = sneaks while unseen, lurks when watched, then pounces. ---
+    this.kind = this.type.kind; // 'wanderer' | 'crawler' — honour the duck-typed interface
+    this.behavior = this._pickBehavior(typeKey);
+    this.flankSign = Math.random() < 0.5 ? 1 : -1;
+    this._seen = false; this._losTimer = rand(0, 0.2); this._pouncing = false; this._coil = 0;
+
     this.group = new THREE.Group();
     this._build();
     this.group.position.set(position.x, 0, position.z);
@@ -60,64 +69,83 @@ class Monster {
 
   _build() {
     const t = this.type;
-    this.bodyMat = new THREE.MeshStandardMaterial({ color: t.color, roughness: 0.92 });
-    const eyeMat = new THREE.MeshStandardMaterial({ color: 0xff4a2a, emissive: 0xff2a00, emissiveIntensity: 2.2, roughness: 0.4 });
-    const eye = () => new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), eyeMat);
+    const visual = new THREE.Group();
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0xff3a1e, emissive: 0xff1a00, emissiveIntensity: 2.6, roughness: 0.4 });
 
     if (t.kind === 'crawler') {
-      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.55, 6, 10), this.bodyMat);
-      body.rotation.x = Math.PI / 2; // lie low, long along forward (-Z)
-      body.position.y = 0.34;
-      this.group.add(body);
+      // A low, scuttling thing: dark body, a gaping toothed maw, a cluster of red
+      // eyes, and six jointed spider legs.
+      this.bodyMat = new THREE.MeshStandardMaterial({ color: 0x3a1414, roughness: 0.94 });
+      const mawMat = new THREE.MeshStandardMaterial({ color: 0x080404, roughness: 1 });
+      const toothMat = new THREE.MeshStandardMaterial({ color: 0xd8cdba, roughness: 0.6 });
       this.bodyY = 0.34;
-      // Invisible box covering the whole low body (+ legs) — any shot registers.
-      this.hitMesh = hitCollider(this, new THREE.BoxGeometry(0.85, 0.7, 1.35), 0.35);
-      this.headMinY = 0.55; // a shot on the top counts as a headshot
-      this.group.add(this.hitMesh);
 
-      const eyeL = eye(); eyeL.position.set(-0.12, 0.42, -0.42);
-      const eyeR = eye(); eyeR.position.set(0.12, 0.42, -0.42);
-      this.group.add(eyeL, eyeR);
-
-      const legMat = new THREE.MeshStandardMaterial({ color: 0x301414, roughness: 0.9 });
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 0, 1]) {
-          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.34), legMat);
-          leg.position.set(sx * 0.32, 0.14, sz * 0.22);
-          leg.rotation.y = sx * 0.5;
-          this.group.add(leg);
-        }
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.5, 6, 10), this.bodyMat);
+      body.rotation.x = Math.PI / 2; body.position.y = 0.33; visual.add(body);      // long along -Z
+      const maw = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.26, 12, 1, true), mawMat);
+      maw.rotation.x = -Math.PI / 2; maw.position.set(0, 0.32, -0.5); visual.add(maw); // open mouth, forward
+      for (let a = 0; a < 9; a++) {                                                   // ring of teeth
+        const ang = a / 9 * Math.PI * 2;
+        const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.1, 5), toothMat);
+        tooth.position.set(Math.cos(ang) * 0.15, 0.32 + Math.sin(ang) * 0.15, -0.5);
+        tooth.rotation.x = -Math.PI / 2; visual.add(tooth);
       }
-    } else { // wanderer — a tall, spindly "lamp-head" entity (dark, with a glowing head)
-      this.bodyMat = new THREE.MeshStandardMaterial({ color: 0x0c0a10, roughness: 0.95 }); // dark silhouette
-      // Thin central body (visual only).
-      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 1.05, 6, 10), this.bodyMat);
-      body.position.y = 1.35; this.group.add(body); this.bodyY = 1.35;
-      // Invisible full-height hit capsule (legs → lamp) so a shot anywhere lands.
-      this.hitMesh = hitCollider(this, new THREE.CapsuleGeometry(0.4, 1.7, 4, 8), 1.25);
-      this.headMinY = 1.95; // the glowing lamp = the head
-      this.group.add(this.hitMesh);
-      // Dark neck + glowing lamp head.
-      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 0.42, 8), this.bodyMat);
-      neck.position.y = 1.98; this.group.add(neck);
+      for (const [ex, ey] of [[-0.12, 0.52], [0.12, 0.52], [-0.06, 0.58], [0.06, 0.58], [-0.17, 0.47], [0.17, 0.47]]) {
+        const e = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), eyeMat); e.position.set(ex, ey, -0.32); visual.add(e);
+      }
+      for (const sx of [-1, 1]) for (const sz of [-0.55, -0.05, 0.45]) {              // 6 jointed legs
+        visual.add(segment({ x: sx * 0.22, y: 0.3, z: sz * 0.3 }, { x: sx * 0.46, y: 0.46, z: sz * 0.32 }, 0.03, this.bodyMat));
+        visual.add(segment({ x: sx * 0.46, y: 0.46, z: sz * 0.32 }, { x: sx * 0.52, y: 0, z: sz * 0.34 }, 0.024, this.bodyMat));
+      }
+      this.hitMesh = hitCollider(this, new THREE.BoxGeometry(0.95, 0.75, 1.4), 0.36);
+      this.headMinY = 0.5;
+    } else {
+      // The tall "lamp-head": a hunched dark body suspended high on four jointed
+      // spider legs, with a caged glowing lamp for a head and a dark hollow face.
+      this.bodyMat = new THREE.MeshStandardMaterial({ color: 0x0c0a10, roughness: 0.96 });
       this._lampMat = new THREE.MeshStandardMaterial({ color: 0xfff2c4, emissive: 0xffe09a, emissiveIntensity: 2.4, roughness: 0.4 });
-      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 12), this._lampMat);
-      lamp.position.y = 2.22; this.group.add(lamp);
-      // Long spindly legs splayed out to the floor (spider stance).
-      const legGeo = new THREE.CapsuleGeometry(0.05, 1.5, 4, 6);
-      for (const [sx, sz, rz, rx] of [[-1, 1, 0.5, -0.4], [1, 1, -0.5, -0.4], [-1, -1, 0.5, 0.4], [1, -1, -0.5, 0.4]]) {
-        const leg = new THREE.Mesh(legGeo, this.bodyMat);
-        leg.position.set(sx * 0.4, 0.78, sz * 0.28);
-        leg.rotation.z = rz; leg.rotation.x = rx;
-        this.group.add(leg);
+      this.bodyY = 1.5;
+
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 1.05, 6, 10), this.bodyMat);
+      body.position.set(0, 1.5, 0.04); body.rotation.x = 0.12; visual.add(body);      // slight hunch
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.085, 0.46, 8), this.bodyMat);
+      neck.position.set(0, 2.0, -0.04); neck.rotation.x = -0.18; visual.add(neck);
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 14), this._lampMat);
+      lamp.position.set(0, 2.22, -0.08); visual.add(lamp);
+      for (let a = 0; a < 4; a++) {                                                    // cage bars (grille "face")
+        const ang = a / 4 * Math.PI * 2;
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.42, 5), this.bodyMat);
+        bar.position.set(Math.cos(ang) * 0.16, 2.22, -0.08 + Math.sin(ang) * 0.16); visual.add(bar);
       }
-      // A pair of thin dangling arms.
-      for (const sx of [-1, 1]) {
-        const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.9, 4, 6), this.bodyMat);
-        arm.position.set(sx * 0.24, 1.2, 0.05); arm.rotation.z = sx * 0.2;
-        this.group.add(arm);
+      for (const dy of [0.13, -0.13]) {                                               // cage rings
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.013, 6, 16), this.bodyMat);
+        ring.position.set(0, 2.22 + dy, -0.08); ring.rotation.x = Math.PI / 2; visual.add(ring);
       }
+      for (const sx of [-1, 1]) {                                                      // hollow sockets + dim red pupils
+        const socket = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), this.bodyMat);
+        socket.position.set(sx * 0.07, 2.24, -0.23); visual.add(socket);
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), eyeMat);
+        pupil.position.set(sx * 0.07, 2.24, -0.26); visual.add(pupil);
+      }
+      for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {                   // 4 jointed spider legs
+        visual.add(segment({ x: sx * 0.16, y: 1.4, z: sz * 0.12 }, { x: sx * 0.56, y: 1.55, z: sz * 0.42 }, 0.04, this.bodyMat));
+        visual.add(segment({ x: sx * 0.56, y: 1.55, z: sz * 0.42 }, { x: sx * 0.6, y: 0, z: sz * 0.5 }, 0.032, this.bodyMat));
+      }
+      for (const sx of [-1, 1]) {                                                      // thin dangling arms
+        visual.add(segment({ x: sx * 0.12, y: 1.75, z: 0.06 }, { x: sx * 0.27, y: 1.0, z: 0.14 }, 0.034, this.bodyMat));
+      }
+      this.hitMesh = hitCollider(this, new THREE.CapsuleGeometry(0.4, 1.7, 4, 8), 1.25);
+      this.headMinY = 1.95;
     }
+
+    this.group.add(bakeByMaterial(visual)); // collapse all that detail to ~3-4 draw calls
+    this.group.add(this.hitMesh);
+
+    // Per-instance variety so two of the same type don't read as identical twins.
+    this._baseScale = 0.9 + Math.random() * 0.28;
+    this.group.scale.setScalar(this._baseScale);
+    this.bodyMat.color.offsetHSL((Math.random() - 0.5) * 0.06, 0, (Math.random() - 0.5) * 0.12);
+    if (this._lampMat) this._lampMat.emissive.offsetHSL((Math.random() - 0.5) * 0.05, 0, 0);
   }
 
   _randomPoint() {
@@ -150,6 +178,7 @@ class Monster {
     if (this.type.kind === 'crawler') this.ctx.audio?.killSmall?.(); // the little one gets the joke sound
     else if (Math.random() < 0.15) this.ctx.audio?.funny?.(); // occasional funny taunt on a kill
     this.ctx.scene.remove(this.group);
+    disposeGroup(this.group); // free the per-instance baked geometry/materials
   }
 
   update(dt, players) {
@@ -192,9 +221,9 @@ class Monster {
           }
         }
       } else if (this.state === 'chase') {
-        if (nd > t.sightRange * 1.6) this.state = 'patrol';
+        if (nd > t.sightRange * 1.6) { this.state = 'patrol'; this._pouncing = false; this._coil = 0; }
         else if (nd <= t.attackRange) this.state = 'attack';
-        else this._moveToward(nearest.body.position.x, nearest.body.position.z, t.speed, dt);
+        else this._advance(nearest, nd, t, dt, players);
       } else if (this.state === 'attack') {
         this._face(nearest.body.position.x - pos.x, nearest.body.position.z - pos.z);
         if (nd > t.attackRange * 1.2) {
@@ -222,17 +251,28 @@ class Monster {
       this._growlTimer = rand(3, 6);
     }
 
-    // Lunge (attack) + hit-recoil scale pop.
+    // Scale: per-instance base size + an ambush coil squash, else lunge/recoil pop.
     if (this._lunge > 0) this._lunge -= dt;
     if (this._hitRecoil > 0) this._hitRecoil -= dt * 6;
-    this.group.scale.setScalar(1 + Math.max(0, this._lunge) * 1.4 + Math.max(0, this._hitRecoil) * 0.3);
+    const bs = this._baseScale;
+    if (this._coil > 0) {
+      const c = Math.sin((1 - this._coil / 0.3) * Math.PI); // hunch: 0 -> 1 -> 0
+      this.group.scale.set(bs * (1 + c * 0.18), bs * (1 - c * 0.22), bs * (1 + c * 0.18));
+    } else {
+      this.group.scale.setScalar(bs * (1 + Math.max(0, this._lunge) * 1.4 + Math.max(0, this._hitRecoil) * 0.3));
+    }
 
-    // Subtle bob while active.
+    // Bob + a subtle side-to-side scuttle so the baked legs don't read as gliding.
     this._bob += dt * (this.state === 'patrol' ? 4 : 8);
     this.group.position.y = Math.abs(Math.sin(this._bob)) * (t.kind === 'crawler' ? 0.04 : 0.08);
+    this.group.rotation.z = this.state === 'patrol' ? 0 : Math.sin(this._bob * 2) * (t.kind === 'crawler' ? 0.045 : 0.022);
 
-    // Lamp-head glow: gentle pulse with the odd flicker (cheap, no real light).
-    if (this._lampMat) this._lampMat.emissiveIntensity = 2.0 + Math.sin(this._bob * 2.4) * 0.5 - (Math.random() < 0.05 ? 1.3 : 0);
+    // Lamp-head glow: gentle pulse + a short sputtery flicker (clamped > 0; cheap, no real light).
+    if (this._lampMat) {
+      this._flickerT = this._flickerT > 0 ? this._flickerT - dt : (Math.random() < 0.03 ? 0.06 + Math.random() * 0.1 : 0);
+      const dip = this._flickerT > 0 ? 1.6 * Math.min(1, this._flickerT * 12) : 0;
+      this._lampMat.emissiveIntensity = Math.max(0.15, 2.0 + Math.sin(this._bob * 2.4) * 0.5 - dip);
+    }
 
     // Knockback from being shot (decays quickly, stays in the room).
     if (this._knockVel.x !== 0 || this._knockVel.z !== 0) {
@@ -264,6 +304,60 @@ class Monster {
   _face(dx, dz) {
     if (dx !== 0 || dz !== 0) this.group.rotation.y = Math.atan2(-dx, -dz);
   }
+
+  _pickBehavior(typeKey) {
+    const r = Math.random();
+    if (typeKey === 'crawler') return r < 0.42 ? 'ambusher' : (r < 0.82 ? 'charger' : 'flanker'); // fast rushers
+    return r < 0.40 ? 'flanker' : (r < 0.75 ? 'ambusher' : 'charger');                            // methodical wanderer
+  }
+
+  // Chase movement, varied by role.
+  _advance(target, nd, t, dt, players) {
+    const pos = this.group.position;
+    const px = target.body.position.x, pz = target.body.position.z;
+    if (this.behavior === 'flanker' && nd > t.attackRange * 1.8) {
+      // Arc in from the side: aim at a point off the player's flank that narrows
+      // as we close, so we curve around instead of charging straight in.
+      let dx = px - pos.x, dz = pz - pos.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+      const off = Math.min(nd * 0.6, 4) * this.flankSign;
+      this._moveToward(px - dz * off, pz + dx * off, t.speed, dt);
+    } else if (this.behavior === 'ambusher') {
+      this._ambush(target, nd, t, dt, players);
+    } else {
+      this._moveToward(px, pz, t.speed, dt); // charger — straight in
+    }
+  }
+
+  // Sneak while unseen, lurk/sidestep when watched, then BURST out when close.
+  _ambush(target, nd, t, dt, players) {
+    const pos = this.group.position;
+    const px = target.body.position.x, pz = target.body.position.z;
+    const pounceRange = t.attackRange * 2.6;
+    if (this._coil > 0) { // winding up — hunch and hold, then release into the rush
+      this._coil -= dt; this._face(px - pos.x, pz - pos.z);
+      return;
+    }
+    this._losTimer -= dt;
+    if (this._losTimer <= 0) { this._seen = this._seenByAny(players); this._losTimer = 0.2; }
+
+    if (this._pouncing || nd <= pounceRange) {
+      if (!this._pouncing) { // telegraph: coil + sting, THEN burst out
+        this._pouncing = true; this._coil = 0.3; this.ctx.audio?.sting?.(); this.ctx.audio?.growl?.(); return;
+      }
+      this._moveToward(px, pz, t.speed * 1.5, dt); // explosive rush
+    } else if (this._seen) {
+      // Being watched from range — don't walk into the open; creep sideways to
+      // break line of sight and wait around the corner.
+      let dx = px - pos.x, dz = pz - pos.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+      this._moveToward(pos.x - dz * this.flankSign, pos.z + dx * this.flankSign, t.patrolSpeed, dt);
+    } else {
+      this._moveToward(px, pz, t.speed * 0.85, dt); // unseen — close the gap to set up
+    }
+  }
+
+  _seenByAny(players) {
+    return seenByAny(this.group.position, players, this.ctx.level, this.type.sightRange + 6, Math.cos(1.0));
+  }
 }
 
 export class MonsterManager {
@@ -284,6 +378,7 @@ export class MonsterManager {
       const i = this.ctx.hittables.indexOf(m.hitMesh);
       if (i >= 0) this.ctx.hittables.splice(i, 1);
       this.ctx.scene.remove(m.group);
+      if (m.kind !== 'mimic') disposeGroup(m.group); // mimic reuses buildCharacter() resources — leave it
     }
     this.monsters = [];
     this.spawnTimer = 1.0;

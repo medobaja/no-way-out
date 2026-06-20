@@ -10,19 +10,17 @@
 //     watched (still shootable); backs off a little if stared at point-blank.
 import * as THREE from 'three';
 import { buildCharacter, makeNametag, buildWeaponModel } from './characters.js';
+import { bakeByMaterial, seenByAny } from './monsterutil.js';
 
 const PRESETS = ['detective', 'soldier', 'medic', 'survivor'];
 const COLORS = [0xff5a4d, 0x4dc3ff, 0x8aff5a, 0xffd24d, 0xc06bff, 0xff8a3a];
 const NAMES = ['NICK', 'MARA', 'COLE', 'RAVEN', 'JONAH', 'ELLA', 'SAGE', 'REED'];
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
-// Scratch vectors reused by the Stalker's "is anyone looking?" test.
-const _camPos = new THREE.Vector3(), _camDir = new THREE.Vector3(), _toMon = new THREE.Vector3();
-
 function invisibleHitbox(target, radius = 0.42, length = 1.0, y = 0.9) {
   const m = new THREE.Mesh(
     new THREE.CapsuleGeometry(radius, length, 4, 10),
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false })
   );
   m.position.y = y;
   m.userData.target = target;
@@ -84,16 +82,18 @@ export class Mimic {
   }
 
   _buildTrueForm() {
-    const g = new THREE.Group();
+    const v = new THREE.Group();
     const dark = new THREE.MeshStandardMaterial({ color: 0x150a0c, roughness: 0.95 });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 1.0, 6, 10), dark); body.position.y = 1.0; g.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), dark); head.position.set(0, 1.72, 0.04); head.scale.set(1, 1.3, 1); g.add(head);
     const eyeMat = new THREE.MeshStandardMaterial({ color: 0xff2a2a, emissive: 0xff1500, emissiveIntensity: 2.6 });
+    const mawMat = new THREE.MeshStandardMaterial({ color: 0x070303, roughness: 1 });
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 1.0, 6, 10), dark); body.position.y = 1.0; v.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), dark); head.position.set(0, 1.72, 0.04); head.scale.set(1, 1.3, 1); v.add(head);
+    const maw = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), mawMat); maw.position.set(0, 1.62, -0.2); maw.scale.set(0.8, 1.4, 0.5); v.add(maw); // gaping mouth
     for (const sx of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), eyeMat); eye.position.set(sx * 0.11, 1.75, -0.18); g.add(eye);
-      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.95, 4, 8), dark); arm.position.set(sx * 0.42, 1.0, 0); arm.rotation.z = sx * 0.12; g.add(arm);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), eyeMat); eye.position.set(sx * 0.11, 1.78, -0.2); v.add(eye);
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.95, 4, 8), dark); arm.position.set(sx * 0.42, 1.0, 0); arm.rotation.z = sx * 0.12; v.add(arm);
     }
-    return g;
+    return bakeByMaterial(v); // static form — collapse to ~3 draw calls
   }
 
   takeDamage(amount, point, dir) {
@@ -195,22 +195,25 @@ export class Stalker {
     this._flash = 0;
     this._knockVel = { x: 0, z: 0 };
     this._bob = Math.random() * Math.PI * 2;
-    this._seen = false;
-    this._ray = new THREE.Raycaster();
+    this._seen = false; this._losTimer = 0;
     this.unseenSpeed = 5.6; this.damage = 30; this.attackRange = 2.0; this.attackCooldown = 1.3; this.knockback = 1.5;
     this.seeRange = 30; this.coneCos = Math.cos(0.95); // ~54° half-angle "on screen"
 
     this.group = new THREE.Group();
     this.bodyMat = new THREE.MeshStandardMaterial({ color: 0xb7b1a3, roughness: 0.85 });
-    // A tall, thin, pale figure with long limbs and dim red eyes.
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.5, 6, 10), this.bodyMat); torso.position.y = 1.3; this.group.add(torso);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), this.bodyMat); head.position.set(0, 2.25, 0); head.scale.set(0.85, 1.25, 0.85); this.group.add(head);
     const eyeMat = new THREE.MeshStandardMaterial({ color: 0xff2a2a, emissive: 0xff1200, emissiveIntensity: 2.2 });
+    const mawMat = new THREE.MeshStandardMaterial({ color: 0x0a0606, roughness: 1 });
+    // A tall, gaunt, pale figure: long limbs, sunken red eyes, a gaping mouth.
+    const visual = new THREE.Group();
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.5, 6, 10), this.bodyMat); torso.position.y = 1.3; visual.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), this.bodyMat); head.position.set(0, 2.25, 0); head.scale.set(0.85, 1.25, 0.85); visual.add(head);
+    const maw = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), mawMat); maw.position.set(0, 2.16, -0.16); maw.scale.set(0.7, 1.3, 0.5); visual.add(maw); // silent scream
     for (const sx of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), eyeMat); eye.position.set(sx * 0.09, 2.26, -0.17); this.group.add(eye);
-      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 1.25, 4, 8), this.bodyMat); arm.position.set(sx * 0.3, 1.2, 0); this.group.add(arm);
-      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 1.0, 4, 8), this.bodyMat); leg.position.set(sx * 0.12, 0.5, 0); this.group.add(leg);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), eyeMat); eye.position.set(sx * 0.09, 2.3, -0.17); visual.add(eye);
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 1.25, 4, 8), this.bodyMat); arm.position.set(sx * 0.3, 1.2, 0); visual.add(arm);
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 1.0, 4, 8), this.bodyMat); leg.position.set(sx * 0.12, 0.5, 0); visual.add(leg);
     }
+    this.group.add(bakeByMaterial(visual));
 
     this.headMinY = 2.0; // the head sits at ~2.25
     this.hitMesh = invisibleHitbox(this, 0.4, 1.7, 1.25); // full-height (legs → head), hittable while frozen
@@ -242,8 +245,9 @@ export class Stalker {
     if (!nearest) { this._seen = false; return; }
 
     this._face(nearest.body.position.x - pos.x, nearest.body.position.z - pos.z); // always watching you
-    const seen = this._isSeenByAny(players);
-    this._seen = seen;
+    this._losTimer -= dt; // throttled line-of-sight check (grid LoS is cheap, but no need every frame)
+    if (this._losTimer <= 0) { this._seen = seenByAny(pos, players, this.ctx.level, this.seeRange, this.coneCos); this._losTimer = 0.1; }
+    const seen = this._seen;
     this.attackTimer -= dt;
 
     if (seen) {
@@ -268,27 +272,9 @@ export class Stalker {
     this._applyKnockback(dt);
     const c = this.ctx.level.collide(pos.x, pos.z, 0.4);
     pos.x = c.x; pos.z = c.z;
-    this._bob += dt * 3;
-    this.group.position.y = Math.abs(Math.sin(this._bob)) * 0.03;
-  }
-
-  // Seen by ANY living player = inside their view cone AND with clear line of sight.
-  _isSeenByAny(players) {
-    const pos = this.group.position;
-    for (const p of players) {
-      if (p.downed) continue;
-      p.camera.getWorldPosition(_camPos);
-      p.camera.getWorldDirection(_camDir); // unit vector where the camera looks
-      _toMon.set(pos.x, 1.4, pos.z).sub(_camPos);
-      const dist = _toMon.length();
-      if (dist > this.seeRange || dist < 0.001) continue;
-      _toMon.multiplyScalar(1 / dist);
-      if (_toMon.dot(_camDir) < this.coneCos) continue; // off-screen
-      this._ray.set(_camPos, _toMon);
-      this._ray.far = dist - 0.6;
-      if (this._ray.intersectObjects(this.ctx.level.solids, false).length === 0) return true; // unobstructed
-    }
-    return false;
+    // Statue-still while watched; only breathes/bobs when it can move (unseen).
+    if (seen) { this.group.position.y = 0; }
+    else { this._bob += dt * 3; this.group.position.y = Math.abs(Math.sin(this._bob)) * 0.03; }
   }
 
   _moveToward(tx, tz, speed, dt) {

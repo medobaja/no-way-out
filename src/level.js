@@ -176,6 +176,20 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
     return { x, z };
   }
 
+  // Clear horizontal line of sight between two points? Walks the maze grid from a
+  // to b and returns false if any wall tile lies between — O(cells), zero
+  // allocation, and far cheaper than raycasting the wall InstancedMesh.
+  function losClear(ax, az, bx, bz) {
+    const dx = bx - ax, dz = bz - az;
+    const dist = Math.hypot(dx, dz);
+    const steps = Math.ceil(dist / (TILE * 0.45));
+    for (let s = 1; s < steps; s++) {
+      const t = s / steps;
+      if (isWall(Math.floor((ax + dx * t) / TILE), Math.floor((az + dz * t) / TILE))) return false;
+    }
+    return true;
+  }
+
   // --- Spawn helpers ---
   const tileCenter = (i, j) => ({ x: (i + 0.5) * TILE, z: (j + 0.5) * TILE });
 
@@ -257,7 +271,7 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
   addDecorations({ group, TILE, WALL_H, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint, colliders: propColliders, interactables });
 
   return {
-    group, collide, randomFloorPoint, spawnPoints, exitPoint, setExitLocked, interactables,
+    group, collide, losClear, randomFloorPoint, spawnPoints, exitPoint, setExitLocked, interactables,
     solids: [floor, ceiling, walls],
     bounds: { minX: 0, maxX: worldW, minZ: 0, maxZ: worldD },
     ceilingY: WALL_H,
