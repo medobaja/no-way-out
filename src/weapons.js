@@ -11,6 +11,7 @@ export const WEAPONS = {
   rifle:  { name: 'Rifle',  damage: 18, range: 80, pellets: 1, spread: 0.006, cooldown: 0.11 },
 };
 const HEADSHOT_MULT = 2; // a shot in a target's head zone does double damage
+const TRACER_UP = new THREE.Vector3(0, 1, 0); // for orienting the laser-bolt cylinder
 
 const DEFAULT_LOADOUT = ['pistol', 'rifle'];
 const AIM_SPREAD_MULT = 0.25; // aiming down sights tightens the cone to a quarter
@@ -76,9 +77,29 @@ export class Effects {
     }
   }
 
-  tracer(from, to) {
+  tracer(from, to, opts = {}) {
+    const { color = 0xfff0b0, laser = false } = opts;
+    if (laser) {
+      // A glowing colored laser BOLT that streaks from the muzzle to the impact.
+      const dir = to.clone().sub(from);
+      const dist = dir.length() || 0.01;
+      dir.divideScalar(dist);
+      const bolt = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.04, 0.04, 0.55, 8, 1),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      bolt.quaternion.setFromUnitVectors(TRACER_UP, dir);
+      bolt.position.copy(from);
+      this.scene.add(bolt);
+      this.items.push({ obj: bolt, age: 0, life: Math.min(0.45, dist / 110 + 0.02), kind: 'bolt', dir, speed: 110, traveled: 0, maxTravel: dist });
+      // a quick muzzle flash in the same colour
+      const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: this._tex, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+      flash.position.copy(from); flash.scale.setScalar(0.32); this.scene.add(flash);
+      this.items.push({ obj: flash, age: 0, life: 0.06, kind: 'spark' });
+      return;
+    }
     const geometry = new THREE.BufferGeometry().setFromPoints([from, to]);
-    const material = new THREE.LineBasicMaterial({ color: 0xfff0b0, transparent: true, depthWrite: false });
+    const material = new THREE.LineBasicMaterial({ color, transparent: true, depthWrite: false });
     const line = new THREE.Line(geometry, material);
     this.scene.add(line);
     this.items.push({ obj: line, age: 0, life: 0.06, kind: 'tracer' });
@@ -102,6 +123,11 @@ export class Effects {
       } else if (it.kind === 'blood') {
         it.vel.y -= 9 * dt;                       // gravity pulls the drops down
         it.obj.position.addScaledVector(it.vel, dt);
+      } else if (it.kind === 'bolt') {            // laser bolt streaks to the impact
+        const d = Math.min(it.speed * dt, it.maxTravel - it.traveled);
+        it.obj.position.addScaledVector(it.dir, d);
+        it.traveled += d;
+        it.obj.material.opacity = 0.95;           // stay bright; it vanishes at life end
       }
     }
   }
@@ -189,9 +215,11 @@ export class WeaponController {
         this._end.copy(this._origin).addScaledVector(this._dir, w.range);
       }
 
-      // Tracer is drawn from the GUN's muzzle (not the eye) to the impact.
+      // Tracer from the GUN's muzzle to the impact. The rifle (blaster) fires a
+      // glowing blue laser bolt; the pistol keeps a thin warm tracer.
       owner.getMuzzleWorld(this._from);
-      combat.effects.tracer(this._from.clone(), this._end.clone());
+      const opts = this.currentKey === 'rifle' ? { color: 0x3aa0ff, laser: true } : { color: 0xfff0b0 };
+      combat.effects.tracer(this._from.clone(), this._end.clone(), opts);
     }
   }
 }

@@ -112,17 +112,40 @@ export function buildWeaponModel(key, { arms = false, armColor = 0x4dc3ff } = {}
   const grip = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.85 });
 
   if (key === 'rifle') {
-    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, 0.4), metal); receiver.position.set(0, 0, -0.05); g.add(receiver);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.34, 10), metal); barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.012, -0.36); g.add(barrel);
-    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.2), metal2); guard.position.set(0, -0.005, -0.22); g.add(guard);
-    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.18), grip); stock.position.set(0, -0.01, 0.2); g.add(stock);
-    const pgrip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.07), grip); pgrip.position.set(0, -0.1, 0.04); pgrip.rotation.x = -0.25; g.add(pgrip);
-    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.17, 0.07), grip); mag.position.set(0, -0.13, -0.06); mag.rotation.x = -0.2; g.add(mag);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 0.24), metal2); rail.position.set(0, 0.06, -0.06); g.add(rail);
-    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.14, 10), metal); scope.rotation.x = Math.PI / 2; scope.position.set(0, 0.1, -0.04); g.add(scope);
-    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.012, 10),
-      new THREE.MeshStandardMaterial({ color: 0x123a55, emissive: 0x0a2a44, emissiveIntensity: 0.7, roughness: 0.2 }));
-    lens.rotation.x = Math.PI / 2; lens.position.set(0, 0.1, -0.112); g.add(lens);
+    // ===== Original sci-fi BLASTER (in a DC-15-ish style, not a copy): a long
+    //       ribbed/vented barrel, a top scope, an angular stock, dark worn metal
+    //       with brass accents and a blue energy glow. =====
+    const dark = new THREE.MeshStandardMaterial({ color: 0x24242a, roughness: 0.55, metalness: 0.55 });
+    const mid = new THREE.MeshStandardMaterial({ color: 0x3b3b43, roughness: 0.5, metalness: 0.45 });
+    const brass = new THREE.MeshStandardMaterial({ color: 0x6e5a32, roughness: 0.5, metalness: 0.6 });
+    const black = new THREE.MeshStandardMaterial({ color: 0x161618, roughness: 0.85 });
+    const glow = new THREE.MeshBasicMaterial({ color: 0x47b0ff }); // blue energy (unlit → reads as glowing)
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.34), dark); g.add(body);
+    const topPlate = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.3), mid); topPlate.position.set(0, 0.06, -0.02); g.add(topPlate);
+    // Long barrel + ribbed cooling fins / vents.
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.03, 0.56, 12), dark); barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.01, -0.45); g.add(barrel);
+    for (let z = -0.24; z >= -0.62; z -= 0.055) {
+      const fin = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.02, 12), z < -0.5 ? brass : mid);
+      fin.rotation.x = Math.PI / 2; fin.position.set(0, 0.01, z); g.add(fin);
+    }
+    // Front emitter: flared brass tip + glowing blue ring.
+    const emitter = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.06, 12), brass); emitter.rotation.x = Math.PI / 2; emitter.position.set(0, 0.01, -0.66); g.add(emitter);
+    const emitGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 12), glow); emitGlow.rotation.x = Math.PI / 2; emitGlow.position.set(0, 0.01, -0.7); g.add(emitGlow);
+    // Glowing blue energy cell across the receiver.
+    const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 10), glow); cell.rotation.z = Math.PI / 2; cell.position.set(0, -0.02, 0.05); g.add(cell);
+    // Top scope (rear) on a riser, with a glowing lens.
+    const riser = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.06), dark); riser.position.set(0, 0.09, 0.02); g.add(riser);
+    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.18, 12), mid); scope.rotation.x = Math.PI / 2; scope.position.set(0, 0.13, -0.03); g.add(scope);
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.012, 12), glow); lens.rotation.x = Math.PI / 2; lens.position.set(0, 0.13, -0.12); g.add(lens);
+    // Angular stock (two angled plates).
+    const stock1 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.09, 0.16), black); stock1.position.set(0, -0.02, 0.22); stock1.rotation.x = 0.12; g.add(stock1);
+    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.05, 0.16), black); cheek.position.set(0, 0.06, 0.2); cheek.rotation.x = -0.16; g.add(cheek);
+    // Angled pistol grip + trigger guard.
+    const grip2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.15, 0.07), black); grip2.position.set(0, -0.11, 0.06); grip2.rotation.x = -0.28; g.add(grip2);
+    const guard = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.008, 6, 10), dark); guard.rotation.y = Math.PI / 2; guard.position.set(0, -0.05, 0.02); g.add(guard);
+    // A brass detail band near the receiver.
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.03, 12), brass); band.rotation.x = Math.PI / 2; band.position.set(0, 0.01, -0.18); g.add(band);
   } else { // pistol
     const slide = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.24), metal); slide.position.set(0, 0.01, -0.05); g.add(slide);
     const frame = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.05, 0.16), metal2); frame.position.set(0, -0.03, -0.02); g.add(frame);
@@ -132,9 +155,9 @@ export function buildWeaponModel(key, { arms = false, armColor = 0x4dc3ff } = {}
 
   if (arms) addViewArms(g, armColor, key);
 
-  // An empty marker at the barrel tip so tracers can start from the muzzle.
+  // An empty marker at the barrel tip so tracers/bolts start from the muzzle.
   const muzzle = new THREE.Object3D();
-  muzzle.position.set(0, key === 'rifle' ? 0.012 : 0, key === 'rifle' ? -0.53 : -0.18);
+  muzzle.position.set(0, key === 'rifle' ? 0.01 : 0, key === 'rifle' ? -0.72 : -0.18);
   g.add(muzzle);
   g.userData.muzzle = muzzle;
   return g;
