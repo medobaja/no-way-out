@@ -812,6 +812,7 @@ function loadStage(n) {
   monsters.reset();
   monsters.ctx.level = level;
   monsters.maxActive = def.monsters;
+  monsters.spawnInterval = def.spawnInterval || 7; // survive stages spawn a faster wave
 
   // Rebuild the shootable list (level solids + player hitboxes) and respawn players.
   hittables.length = 0;

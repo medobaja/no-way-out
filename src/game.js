@@ -77,7 +77,7 @@ export class Game {
         this.world.monsters.update(dt, players);
         this.world.medkits.update(dt, players);
         if (this.world.objective) {
-          this.world.objective.update(dt, players);
+          this.world.objective.update(dt, players, inputs);
           if (this.world.objective.complete && !this.exitUnlocked) {
             this.exitUnlocked = true;
             if (this.onObjectiveComplete) this.onObjectiveComplete();
