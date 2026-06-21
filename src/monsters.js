@@ -174,7 +174,7 @@ class Monster {
     if (i >= 0) this.ctx.hittables.splice(i, 1);
     this.ctx.effects.blood(this.group.position.clone().setY(this.bodyY));
     this.ctx.audio?.monsterDie?.();
-    this.ctx.audio?.killConfirm?.(); // satisfying "kill confirmed" ding
+    this.ctx.audio?.kill?.(); // monster-kill sound
     if (this.type.kind === 'crawler') this.ctx.audio?.killSmall?.(); // the little one gets the joke sound
     else if (Math.random() < 0.15) this.ctx.audio?.funny?.(); // occasional funny taunt on a kill
     this.ctx.scene.remove(this.group);

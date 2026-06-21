@@ -56,6 +56,7 @@ const SOUND_URLS = {
   shoot_pistol: '/sounds/shoot_pistol.mp3', shoot_rifle: '/sounds/shoot_rifle.mp3', reload: '/sounds/reload.mp3',
   hurt: '/sounds/hurt.mp3', flashlight: '/sounds/flashlight.mp3', funny1: '/sounds/funny1.mp3', funny2: '/sounds/funny2.mp3',
   boss_intro: '/sounds/boss_intro.mp3', boss_music: '/sounds/boss_music.mp3',
+  heal: '/sounds/heal.mp3', kill: '/sounds/kill.mp3',
 };
 let audioUnlocked = false;
 function unlockAudio() {
@@ -978,7 +979,7 @@ outroEl.addEventListener('click', advanceOutro);
 
 game.onStageClear = () => {
   if (stageIndex + 1 < STAGES.length) {
-    audio.levelComplete(1 + Math.floor(Math.random() * 4)); // a random stage-clear jingle
+    audio.levelComplete(stageIndex + 1); // one clip per level (level1..level4); the boss stage has no jingle
     loadStage(stageIndex + 1);
   } else {
     startOutro(); // final stage cleared → win cutscene, then credits

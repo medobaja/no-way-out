@@ -180,7 +180,7 @@ export class Mimic {
     if (i >= 0) this.ctx.hittables.splice(i, 1);
     this.ctx.effects.blood(this.group.position.clone().setY(1.1));
     this.ctx.audio?.monsterDie?.();
-    this.ctx.audio?.killConfirm?.();
+    this.ctx.audio?.kill?.();
     this.ctx.scene.remove(this.group);
   }
 }
@@ -301,7 +301,7 @@ export class Stalker {
     if (i >= 0) this.ctx.hittables.splice(i, 1);
     this.ctx.effects.blood(this.group.position.clone().setY(1.2));
     this.ctx.audio?.monsterDie?.();
-    this.ctx.audio?.killConfirm?.();
+    this.ctx.audio?.kill?.();
     this.ctx.scene.remove(this.group);
   }
 }
@@ -435,7 +435,7 @@ export class CorpseAmbusher {
     if (i >= 0) this.ctx.hittables.splice(i, 1);
     this.ctx.effects.blood(this.group.position.clone().setY(1.0));
     this.ctx.audio?.monsterDie?.();
-    this.ctx.audio?.killConfirm?.();
+    this.ctx.audio?.kill?.();
     this.ctx.scene.remove(this.group);
   }
 }

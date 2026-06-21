@@ -69,7 +69,7 @@ export class MedkitManager {
         if (d <= RANGE) {
           p.heal(HEAL);
           mk.collect();
-          this.ctx.audio?.pickup?.();
+          this.ctx.audio?.heal?.(); // health pickup sound
           break;
         }
       }

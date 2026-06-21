@@ -90,7 +90,9 @@ export class Audio {
   button1()        { this.play('button1', { gain: 0.5 }); }
   button2()        { this.play('button2', { gain: 0.5 }); }
   radio()          { this.play('creepy' + (1 + Math.floor(Math.random() * 10)), { gain: 0.5, cap: 2 }); } // a "station" tunes in
-  levelComplete(n) { this.play('level' + n, { gain: 0.5 }); }
+  levelComplete(n) { this.play('level' + n, { gain: 0.5 }); } // one clip per level (n = 1..4)
+  heal()           { this.play('heal', { gain: 0.5 }); }              // picked up health
+  kill()           { this.play('kill', { gain: 0.5, cap: 3 }); }      // killed a monster
   gameFinish()     { this.play('game_finish', { gain: 0.6 }); }
   hurt()           { this.play('hurt', { gain: 0.5, cap: 2 }); }      // player takes damage
   flashlightClick() { this.play('flashlight', { gain: 0.55 }); }      // toggle the flashlight
