@@ -14,11 +14,16 @@ const STEP = ROOM + 1; // room + 1 wall tile between rooms
 
 const randInt = (n) => Math.floor(Math.random() * n);
 
+// Max texture anisotropy (set once from the renderer in main.js) — keeps the real
+// wall photo crisp at the grazing angles you get across split-screen views.
+let _maxAniso = 8;
+export function setMaxAnisotropy(n) { _maxAniso = Math.max(1, n | 0); }
+
 // Per-stage surface theme. 'default' = the yellow Level-0 look; 'pool' = the
 // cream-tiled "Poolrooms" with round columns + shallow green water. Texture
 // makers are function declarations (hoisted), so referencing them here is fine.
 const THEMES = {
-  default: { wall: makeWallpaperTexture, floor: makeCarpetTexture, ceil: makeCeilingTexture,
+  default: { wall: loadYellowWallTexture, floor: makeCarpetTexture, ceil: makeCeilingTexture,
              panelLit: 0xfff4d6, wallRough: 1, floorRough: 1, ceilRough: 1, pool: false },
   pool:    { wall: makePoolWallTexture, floor: makePoolFloorTexture, ceil: makePoolCeilingTexture,
              panelLit: 0xeaf6ff, wallRough: 0.55, floorRough: 0.5, ceilRough: 0.7, pool: true },
@@ -510,11 +515,27 @@ function canvasTex(c) {
   return t;
 }
 
-// --- Backrooms Level 0 surface textures (procedural canvas — no asset files) ---
+// --- Backrooms Level 0 surface textures ---
 
-// Mono-yellow damp wallpaper: faint vertical tonal banding, a subtle repeating
-// arch motif, grime blotches, and a darker baseboard along the bottom. Maps once
-// per wall tile (full height), so the baseboard lines up at the floor.
+// Real damp-yellow Backrooms wallpaper photo for the DEFAULT/yellow theme WALLS
+// (Level 0). It's a 1024² square; each wall face is 2 m wide × 4.5 m tall, so we
+// repeat it ~2 m per tile (x1, y2.25) → roughly square tiles, so the fleur pattern
+// reads at the right scale with no stretch. RepeatWrapping + mipmaps + max
+// anisotropy keep it crisp at the oblique split-screen angles; sRGB colour. Only
+// the default theme uses this — pool + mixed keep their own tile textures.
+function loadYellowWallTexture() {
+  const tex = new THREE.TextureLoader().load('/textures/wall_yellow.jpg');
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 2.25);
+  tex.anisotropy = _maxAniso;   // three clamps this to the GPU's real max
+  tex.generateMipmaps = true;   // mipmaps on (default minFilter is trilinear)
+  return tex;
+}
+
+// Procedural fallback (also used historically): mono-yellow damp wallpaper — faint
+// vertical banding, a subtle arch motif, grime blotches, and a darker baseboard.
+// Maps once per wall tile (full height) so the baseboard lines up at the floor.
 function makeWallpaperTexture() {
   const w = 160, h = 360;
   const c = document.createElement('canvas'); c.width = w; c.height = h;

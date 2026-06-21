@@ -3,7 +3,7 @@
 // and lays out the per-view crosshairs + HUD.
 import * as THREE from 'three';
 import { createScene, applyMood } from './scene.js';
-import { createLevel } from './level.js';
+import { createLevel, setMaxAnisotropy } from './level.js';
 import { createMenuScene } from './menu.js';
 import { Player } from './player.js';
 import { buildCharacter, buildWeaponModel } from './characters.js';
@@ -26,6 +26,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.getElementById('app').appendChild(renderer.domElement);
+setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy()); // for the real wall photo (before any level builds)
 
 // --- World, input, split-screen, loop ---
 const env = createScene();
