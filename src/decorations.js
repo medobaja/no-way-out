@@ -56,6 +56,26 @@ export function addDecorations(ctx) {
   const nFloorStain = Math.min(20, Math.max(10, Math.round(area / 75)));
   const nProps = Math.min(12, Math.max(9, Math.round(area / 110)));
 
+  // --- Framed paintings — MANY, at eye level, spread WIDELY across the maze. We
+  // pick spread-out wall faces FIRST and remove them from the pool, so the rest of
+  // the set-dressing fills in AROUND them and the gallery never clusters. ---
+  const nPaint = Math.min(16, Math.max(8, Math.round(area / 70)));
+  const picks = shuffle(PAINTINGS.slice());
+  const faceCenter = (f) => ({ x: (f.i + 0.5 + f.dx * 0.5) * TILE, z: (f.j + 0.5 + f.dz * 0.5) * TILE });
+  const hung = [];
+  for (let pass = 0; pass < 2 && hung.length < nPaint; pass++) {
+    const minD = pass === 0 ? 7.5 : 0; // pass 1 spreads them out; pass 2 fills any shortfall
+    for (let k = 0; k < faces.length && hung.length < nPaint; k++) {
+      const ctr = faceCenter(faces[k]);
+      if (minD && hung.some((q) => Math.hypot(q.x - ctr.x, q.z - ctr.z) < minD)) continue;
+      const g = makeFramedPainting(picks[hung.length % picks.length]);
+      placeOnFace(g, faces[k], TILE, 1.62 + Math.random() * 0.16); // eye level
+      group.add(g);
+      hung.push(ctr);
+      faces.splice(k, 1); k--; // consume this face so nothing else reuses it
+    }
+  }
+
   // --- Wall graffiti ---
   let fi = 0;
   const gmsgs = shuffle(GRAFFITI.slice());
@@ -70,16 +90,6 @@ export function addDecorations(ctx) {
     const mesh = wallDecal(stainTexture(Math.random() < 0.6 ? 'blood' : 'water', true), 1.2 + Math.random(), 1.6 + Math.random());
     placeOnFace(mesh, faces[fi], TILE, 1.1 + Math.random() * 1.3);
     group.add(mesh);
-  }
-
-  // --- Framed paintings (a few classic + creepy ones, hung at eye level) ---
-  const nPaint = Math.min(7, Math.max(3, Math.round(area / 150)));
-  const picks = shuffle(PAINTINGS.slice());
-  for (let n = 0; n < nPaint && fi < faces.length; n++, fi++) {
-    const spec = picks[n % picks.length];
-    const g = makeFramedPainting(spec);
-    placeOnFace(g, faces[fi], TILE, 1.7);
-    group.add(g);
   }
 
   // --- Wall buttons (interactive: press E to play a sound + flash a light) ---
