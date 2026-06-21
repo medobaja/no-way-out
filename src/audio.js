@@ -93,7 +93,8 @@ export class Audio {
   levelComplete(n) { this.play('level' + n, { gain: 0.5 }); } // one clip per level (n = 1..4)
   heal()           { this.play('heal', { gain: 0.5 }); }              // picked up health
   kill()           { this.play('kill', { gain: 0.5, cap: 3 }); }      // killed a monster
-  gameFinish()     { this.play('game_finish', { gain: 0.6 }); }
+  gameFinish()     { this.stopEnding(); this._ending = this.play('game_finish', { gain: 0.6 }); } // the win-ending song (tracked so it can be stopped)
+  stopEnding()     { if (this._ending) { try { this._ending.src.stop(); } catch (e) { /* already done */ } this._ending = null; } }
   hurt()           { this.play('hurt', { gain: 0.5, cap: 2 }); }      // player takes damage
   flashlightClick() { this.play('flashlight', { gain: 0.55 }); }      // toggle the flashlight
   funny()          { this.play('funny' + (Math.random() < 0.5 ? 1 : 2), { gain: 0.55, cap: 1 }); }

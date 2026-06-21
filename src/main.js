@@ -687,6 +687,7 @@ function beginGame() {
   started = true;
   game.gameOver = false;
   game.inMenu = false;
+  beautyShots.length = 0; monsterShotCd = 0; monsterShotCount = 0; // fresh run → fresh credits screenshots
   game.setPlayers(buildPlayers(lobbyCount));
   loadStage(0);
   updateOverlays(lobbyCount);
@@ -709,6 +710,7 @@ function returnToMenu() {
   game.gameOver = false;
   audio.stopAmbience();
   audio.stopBossMusic();
+  audio.stopEnding(); // kill the win-ending song so it never bleeds into the menu
   monsters.reset(); // free any live monsters / boss immediately
   bossEntity = null;
   bossBarEl.classList.add('hidden');
@@ -739,7 +741,9 @@ screens.credits.addEventListener('click', () => showMenuScreen('menu'));
 // Pointer lock drives active/paused during play; Esc unlocks → pause.
 document.addEventListener('pointerlockchange', () => {
   const locked = (document.pointerLockElement === renderer.domElement);
-  if (game.inMenu || game.gameOver) { game.active = false; return; }
+  // During the win ending the pointer is unlocked on purpose — never pop the pause
+  // menu (or anything) over the cutscene/credits.
+  if (game.inMenu || game.gameOver || outroPhase) { game.active = false; return; }
   if (locked) {
     game.active = true;
     screens.pause.classList.add('hidden');
@@ -914,6 +918,10 @@ function loadStage(n) {
   spawnStageAmmo(def);
   if (def.boss) setupBoss(); else setupObjective(def);
 
+  // Grab a bright establishing screenshot for the credits a beat after the stage
+  // settles (skip the pitch-dark survive stage; the boss arena IS wanted).
+  beautyTimer = def.dark ? 0 : 1.2;
+
   showStageBanner(n + 1, def.name);
 }
 
@@ -963,18 +971,54 @@ const outroWhiteEl  = outroEl.querySelector('.outro-white');
 const outroTitleEl  = outroEl.querySelector('.outro-title');
 const outroStoryEl  = outroEl.querySelector('.outro-story');
 const crShotsEl     = outroEl.querySelector('.cr-shots');
-const CUTSCENE_DUR  = 7.5; // seconds before it rolls into the credits
-let outroPhase = null;     // null | 'cutscene' | 'credits'
+const CUTSCENE_DUR  = 8.0;  // cutscene length; the ~18.7s ending song carries on under the credits
+let outroPhase = null;      // null | 'cutscene' | 'credits'
 let outroT = 0;
-const outroShots = [];
 const _outroFwd = new THREE.Vector3();
+const _camFwd = new THREE.Vector3();
 const fade01 = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
 
+// --- Beauty shots for the credits: bright, good-looking frames grabbed during
+//     NORMAL gameplay (one per non-dark stage shortly after it loads, plus a few
+//     "monster up close" shots) — NOT during the dark cutscene fade. ---
+const beautyShots = []; // { url, stage, kind: 'stage' | 'monster' }
+let beautyTimer = 0;    // counts down after a stage loads, then grabs an establishing shot
+let monsterShotCd = 0;     // throttle for opportunistic monster shots
+let monsterShotCount = 0;  // how many monster shots taken this run (capped, so the test is a cheap int)
+function captureBeauty(kind) {
+  try {
+    const u = renderer.domElement.toDataURL('image/jpeg', 0.72);
+    if (u && u.length > 2000) {
+      beautyShots.push({ url: u, stage: stageIndex, kind });
+      if (kind === 'monster') monsterShotCount++;
+      if (beautyShots.length > 10) beautyShots.shift();
+    }
+  } catch (e) { /* ignore */ }
+}
+// Pick 3 varied shots for the credits: a bright early stage, a monster up close,
+// and the boss arena (with fallbacks so it always shows something).
+function pickCreditShots() {
+  const bossI = STAGES.length - 1;
+  const out = [], seen = new Set();
+  const add = (s) => { if (s && !out.includes(s)) { out.push(s); seen.add(s.stage); } };
+  add(beautyShots.find((s) => s.kind === 'stage' && s.stage === 0));      // yellow Level 0 rooms
+  add(beautyShots.find((s) => s.kind === 'monster' && !seen.has(s.stage)) // a monster up close (prefer a new stage)
+      || beautyShots.find((s) => s.kind === 'monster'));
+  add(beautyShots.find((s) => s.kind === 'stage' && s.stage === bossI));  // the boss arena
+  for (const s of beautyShots) { if (out.length >= 3) break; if (!seen.has(s.stage)) add(s); } // fill with fresh looks first
+  for (const s of beautyShots) { if (out.length >= 3) break; add(s); }    // then anything left
+  return out.slice(0, 3).map((s) => s.url);
+}
+
 function startOutro() {
+  outroPhase = 'cutscene'; outroT = 0; // set FIRST so the pointerlock/input guards lock everything out immediately
   game.active = false; // freeze the sim; the scene stays on screen behind the fades
   if (document.pointerLockElement) document.exitPointerLock();
-  audio.gameFinish(); // outro song plays over the whole ending
-  outroPhase = 'cutscene'; outroT = 0; outroShots.length = 0;
+  // Organize the audio: silence gameplay (ambience + boss music) so ONLY the
+  // ending song plays, started in sync with the cutscene (it carries on under the credits).
+  audio.stopAmbience();
+  audio.stopBossMusic();
+  audio.gameFinish();
   outroDarkEl.style.opacity = '0'; outroWhiteEl.style.opacity = '0';
   outroTitleEl.style.opacity = '0'; outroStoryEl.style.opacity = '0';
   outroCutEl.classList.remove('hidden');
@@ -982,17 +1026,17 @@ function startOutro() {
   outroEl.classList.remove('hidden');
 }
 
-// Grab the freshly-rendered frame (onFrame runs right after split.render, same task).
-function captureOutroShot() {
-  try { const u = renderer.domElement.toDataURL('image/jpeg', 0.6); if (u && u.length > 2000) outroShots.push(u); } catch (e) { /* ignore */ }
-}
-
 function showOutroCredits() {
   outroPhase = 'credits';
+  // Prime the controller edge state so a button HELD as the credits open can't
+  // instantly fire a return — only a FRESH press counts.
+  const pads = (navigator.getGamepads && navigator.getGamepads()) || [];
+  if (pads[0]) for (const b of [0, 1, 9]) padEdge(pads[0], 0, b);
   outroCutEl.classList.add('hidden');
   crShotsEl.innerHTML = '';
-  for (const url of outroShots.slice(0, 3)) { const img = document.createElement('img'); img.src = url; crShotsEl.appendChild(img); }
-  crShotsEl.style.display = outroShots.length ? '' : 'none';
+  const shots = pickCreditShots(); // bright gameplay shots grabbed earlier (not the dark fade)
+  for (const url of shots) { const img = document.createElement('img'); img.src = url; crShotsEl.appendChild(img); }
+  crShotsEl.style.display = shots.length ? '' : 'none';
   outroCreditsEl.classList.remove('hidden');
   void outroCreditsEl.offsetWidth; // reflow so the fade-in transition runs
   outroCreditsEl.classList.add('show');
@@ -1003,21 +1047,17 @@ function updateOutro(dt) {
   outroT += dt;
   const cam = game.players[0] && game.players[0].camera; // gentle dolly forward + slight rise
   if (cam) { cam.getWorldDirection(_outroFwd); cam.position.addScaledVector(_outroFwd, 0.3 * dt); cam.position.y += 0.05 * dt; }
-  outroDarkEl.style.opacity  = (0.82 * fade01(outroT, 0, 1.6)).toFixed(3);
-  outroTitleEl.style.opacity = fade01(outroT, 0.8, 1.9).toFixed(3);
-  outroStoryEl.style.opacity = fade01(outroT, 2.3, 3.6).toFixed(3);
-  outroWhiteEl.style.opacity = fade01(outroT, 5.0, 7.0).toFixed(3);
-  // A few in-game shots for the credits, grabbed before the white covers the view.
-  if (outroShots.length === 0 && outroT > 0.5) captureOutroShot();
-  else if (outroShots.length === 1 && outroT > 2.0) captureOutroShot();
-  else if (outroShots.length === 2 && outroT > 3.6) captureOutroShot();
+  // Fades timed to the ending song: dark in, "YOU ESCAPED", story, then white out
+  // by ~7.8s, rolling into the credits at 8s (the song plays on under the credits).
+  outroDarkEl.style.opacity  = (0.82 * fade01(outroT, 0.0, 1.6)).toFixed(3);
+  outroTitleEl.style.opacity = fade01(outroT, 0.8, 2.2).toFixed(3);
+  outroStoryEl.style.opacity = fade01(outroT, 2.6, 4.4).toFixed(3);
+  outroWhiteEl.style.opacity = fade01(outroT, 6.2, 7.8).toFixed(3);
   if (outroT >= CUTSCENE_DUR) showOutroCredits();
 }
 
-function advanceOutro() { // a key/click during the ending: skip the cutscene, or leave the credits
-  if (outroPhase === 'cutscene') showOutroCredits();
-  else if (outroPhase === 'credits') returnToMenu();
-}
+// Input is LOCKED during the cutscene — only the credits respond (return to the title).
+function advanceOutro() { if (outroPhase === 'credits') returnToMenu(); }
 outroEl.addEventListener('click', advanceOutro);
 
 game.onStageClear = () => {
@@ -1039,7 +1079,8 @@ winMenuBtn.addEventListener('click', returnToMenu);
 // --- Gamepad/input debug panel (dev only; OFF by default, toggle with backtick `) ---
 let showDebug = false;
 window.addEventListener('keydown', (e) => {
-  if (outroPhase) { advanceOutro(); return; } // any key skips the cutscene / leaves the credits
+  // Win ending: swallow ALL keys during the cutscene (no skip); on the credits, any key returns.
+  if (outroPhase) { if (outroPhase === 'credits') returnToMenu(); return; }
   // Don't let the dev shortcuts (debug `, demo M) eat letters while naming.
   const typingName = screenState === 'lobby' && FIELDS[lobbyConfigs[0].cursor] === 'name';
   if (!typingName && e.code === 'Backquote') { showDebug = !showDebug; return; }
@@ -1080,6 +1121,38 @@ window.addEventListener('keydown', (e) => {
 game.onFrame = (dt) => {
   pollMenuGamepad();
   if (outroPhase) updateOutro(dt); // win cutscene/credits (runs after the frame is rendered)
+
+  // On the credits, a controller button also returns to the title (input stays
+  // fully locked during the cutscene — handled by the guards above).
+  if (outroPhase === 'credits') {
+    const pads = (navigator.getGamepads && navigator.getGamepads()) || [];
+    const p0 = pads[0];
+    if (p0 && (padEdge(p0, 0, 0) || padEdge(p0, 0, 1) || padEdge(p0, 0, 9))) returnToMenu(); // A / B / Start
+  }
+
+  // Bright credits screenshots: grab them during NORMAL gameplay (this runs right
+  // after split.render, same task, so toDataURL sees the rendered frame). One
+  // establishing shot per non-dark stage + a few opportunistic "monster up close".
+  if (game.active && !outroPhase && started) {
+    if (beautyTimer > 0) { beautyTimer -= dt; if (beautyTimer <= 0) captureBeauty('stage'); }
+    if (monsterShotCd > 0) monsterShotCd -= dt;
+    const def = STAGES[stageIndex];
+    if (monsterShotCd <= 0 && monsterShotCount < 3 && !def.dark && !def.boss) {
+      const p0 = game.players[0];
+      const mons = game.world.monsters && game.world.monsters.monsters;
+      if (p0 && !p0.downed && mons) {
+        p0.camera.getWorldDirection(_camFwd); _camFwd.y = 0; _camFwd.normalize();
+        for (const m of mons) {
+          if (!m.group || m.dead) continue;
+          const dx = m.group.position.x - p0.body.position.x, dz = m.group.position.z - p0.body.position.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 1.4 && d < 5.5 && (dx / d) * _camFwd.x + (dz / d) * _camFwd.z > 0.6) { // close + roughly in front (on screen)
+            captureBeauty('monster'); monsterShotCd = 7; break;
+          }
+        }
+      }
+    }
+  }
 
   // Show gameplay HUD only while actually playing (not on the title screens or ending).
   const showHud = !game.inMenu && started && !outroPhase;
