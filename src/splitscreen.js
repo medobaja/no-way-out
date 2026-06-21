@@ -1,11 +1,9 @@
 // splitscreen.js — draws the ONE shared scene once per player, each into its
 // own rectangle of the screen, using the renderer's scissor + viewport.
 //
-// Layouts (by player count):
+// The game is SOLO (1) or DUO (2). Layouts (by player count):
 //   1 -> full screen
 //   2 -> left half | right half
-//   3 -> 2x2 grid: P1 top-left, P2 top-right, P3 bottom-left,
-//        and the bottom-right cell is reserved for the shared 2D panel.
 //
 // Note: setViewport/setScissor use a BOTTOM-LEFT origin (y grows upward).
 
@@ -15,26 +13,14 @@ export class SplitScreen {
     this.gutter = gutter; // black gap between views (pixels)
   }
 
-  // Work out each region in pixels. Returns { views: [...], shared: {...}|null }.
+  // Work out each region in pixels. Returns { views: [...] } (1 = full, 2 = split).
   layout(count, W, H) {
     const g = count <= 1 ? 0 : this.gutter;
     const cell = (x, y, w, h) => ({ x: x + g, y: y + g, w: w - 2 * g, h: h - 2 * g });
 
-    if (count <= 1) {
-      return { views: [cell(0, 0, W, H)], shared: null };
-    }
-    if (count === 2) {
-      return { views: [cell(0, 0, W / 2, H), cell(W / 2, 0, W / 2, H)], shared: null };
-    }
-    // 3 players
-    return {
-      views: [
-        cell(0,     H / 2, W / 2, H / 2), // P1 top-left
-        cell(W / 2, H / 2, W / 2, H / 2), // P2 top-right
-        cell(0,     0,     W / 2, H / 2), // P3 bottom-left
-      ],
-      shared: cell(W / 2, 0, W / 2, H / 2), // bottom-right
-    };
+    if (count <= 1) return { views: [cell(0, 0, W, H)] };
+    // 2 players — left half | right half
+    return { views: [cell(0, 0, W / 2, H), cell(W / 2, 0, W / 2, H)] };
   }
 
   render(scene, players, showViewModels = false) {

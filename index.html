@@ -30,13 +30,6 @@
         background: rgba(0, 0, 0, 0.6); border: 1px solid rgba(255, 255, 255, 0.25);
         padding: 8px 14px; border-radius: 8px; white-space: nowrap;
       }
-      #sharedPanel {
-        position: fixed; z-index: 6; display: none;
-        align-items: center; justify-content: center; text-align: center;
-        background: rgba(18, 17, 10, 0.9); border: 1px solid rgba(216, 207, 134, 0.25);
-        color: #cfc792; font-size: 14px; line-height: 1.7;
-      }
-      #sharedPanel .sub { opacity: 0.6; font-size: 12px; }
       #debug {
         position: fixed; top: 10px; left: 10px; z-index: 8;
         font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px;
@@ -153,7 +146,7 @@
       .dmg { position: absolute; transform: translate(-50%,-50%); font: 800 21px system-ui; white-space: nowrap; }
       .dmg.dealt { color: #ffe06a; text-shadow: 0 1px 0 #000, 0 0 7px rgba(0,0,0,0.9); }
       .dmg.taken { color: #ff6a6a; text-shadow: 0 1px 0 #000, 0 0 7px rgba(0,0,0,0.9); }
-      /* compact for small (3-player) views */
+      /* compact for short views (e.g. a small window) */
       .hud.small .hud-obj { font-size: 12px; padding: 4px 10px; top: 8px; }
       .hud.small .hud-hp .hud-bar { width: 140px; height: 12px; }
       .hud.small .hud-weap .wn { font-size: 15px; }
@@ -308,7 +301,6 @@
     <div id="crosshairs"></div>
     <div id="prompts"></div>
     <div id="huds"></div>
-    <div id="sharedPanel"><div>SHARED PANEL<div class="sub">minimap • objective • team status</div></div></div>
     <div id="debug"></div>
     <div id="stagebanner" class="hidden"></div>
     <div id="objective" style="display: none;"></div>
@@ -325,7 +317,7 @@
         <span class="layer main">NO WAY OUT</span>
         <span class="drip d1"></span><span class="drip d2"></span><span class="drip d3"></span>
       </div>
-      <div id="tagline">Three went in. The rooms don't let you leave.</div>
+      <div id="tagline">You went in. The rooms don't let you leave.</div>
       <div id="mainmenu">
         <div class="menuitem" data-action="play">Play</div>
         <div class="menuitem" data-action="howto">How to play</div>
@@ -367,7 +359,7 @@
         <h2>CREDITS</h2>
         <p>
           <b style="color:#e0c068">NO WAY OUT</b><br />
-          A 3-player local split-screen co-op horror game.<br /><br />
+          A 1&ndash;2 player local split-screen co-op horror game.<br /><br />
           Built with Three.js · Original Backrooms concept.<br />
           Design &amp; development: Mohamed Osama ALbaaja.
         </p>
@@ -428,7 +420,7 @@
       <div id="outroCredits" class="outro-stage hidden">
         <div class="credits-scroll">
           <h2 class="cr-title">NO WAY OUT</h2>
-          <p class="cr-blurb">A 3-player split-screen co-op horror escape through the Backrooms.
+          <p class="cr-blurb">A 1&ndash;2 player split-screen co-op horror escape through the Backrooms.
             Work together, solve each floor, hold out against the things in the dark, and find the
             way out &mdash; don't get left behind.</p>
           <div class="cr-shots"></div>

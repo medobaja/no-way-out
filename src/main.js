@@ -1,7 +1,6 @@
 // main.js — builds the world, input, split-screen renderer, players, and the
-// game loop. It also drives the temporary "choose 1/2/3 players" start screen
-// (the full character-select screen comes in Step 9) and lays out the per-view
-// crosshairs and the 3-player shared panel.
+// game loop. It also drives the "choose 1 or 2 players" start screen (SOLO/DUO)
+// and lays out the per-view crosshairs + HUD.
 import * as THREE from 'three';
 import { createScene, applyMood } from './scene.js';
 import { createLevel } from './level.js';
@@ -130,7 +129,6 @@ const colorHex = (hex) => '#' + new THREE.Color(hex).getHexString();
 const lobbyConfigs = [
   { presetIdx: 0, variantIdx: 0, colorIdx: 0, weaponIdx: 0, name: 'NICK', nameIdx: 0, cursor: 0, nameTyped: false },
   { presetIdx: 1, variantIdx: 1, colorIdx: 1, weaponIdx: 1, name: 'MARA', nameIdx: 1, cursor: 0, nameTyped: false },
-  { presetIdx: 2, variantIdx: 0, colorIdx: 2, weaponIdx: 0, name: 'COLE', nameIdx: 2, cursor: 0, nameTyped: false },
 ];
 
 // Build the active players fresh from the lobby choices. Old players (from a
@@ -176,7 +174,6 @@ function disposeObject3D(root) {
 const crosshairsEl = document.getElementById('crosshairs');
 const vignettesEl  = document.getElementById('vignettes');
 const promptsEl    = document.getElementById('prompts');
-const sharedPanelEl = document.getElementById('sharedPanel');
 const debugEl      = document.getElementById('debug');
 const objectiveEl  = document.getElementById('objective');
 const stageBannerEl = document.getElementById('stagebanner');
@@ -213,13 +210,12 @@ let hudViews = [];           // one HUD element-bundle per active view
 const floatingNumbers = [];  // active floating damage numbers (dealt + taken)
 const _vp = new THREE.Vector3(), _vc = new THREE.Vector3(), _vex = new THREE.Vector3();
 
-// Position a crosshair at the centre of each view, a red hurt-vignette + revive
-// prompt over each view, and the shared panel in the bottom-right cell (3-player
-// mode only). DOM uses a top-left origin, so we flip the y coming from the
-// split-screen layout (which is bottom-left origin).
+// Position a crosshair at the centre of each view and a red hurt-vignette +
+// revive prompt over each view. DOM uses a top-left origin, so we flip the y
+// coming from the split-screen layout (which is bottom-left origin).
 function updateOverlays(count) {
   const W = window.innerWidth, H = window.innerHeight;
-  const { views, shared } = split.layout(count, W, H);
+  const { views } = split.layout(count, W, H);
 
   crosshairsEl.innerHTML = '';
   vignettesEl.innerHTML = ''; viewVignettes = [];
@@ -246,16 +242,6 @@ function updateOverlays(count) {
     pr.style.display = 'none';
     promptsEl.appendChild(pr); viewPrompts.push(pr);
   });
-
-  if (shared) {
-    sharedPanelEl.style.display = 'flex';
-    sharedPanelEl.style.left = shared.x + 'px';
-    sharedPanelEl.style.top = (H - (shared.y + shared.h)) + 'px';
-    sharedPanelEl.style.width = shared.w + 'px';
-    sharedPanelEl.style.height = shared.h + 'px';
-  } else {
-    sharedPanelEl.style.display = 'none';
-  }
 
   buildHuds(views, H);
 }
@@ -523,7 +509,7 @@ function renderPauseSel() { pauseOpts.forEach((it, i) => it.classList.toggle('se
 let lobbyPreviews = []; // a live 3D character preview per visible slot
 
 function setLobbyCount(n) {
-  const c = Math.min(3, Math.max(1, n));
+  const c = Math.min(2, Math.max(1, n)); // SOLO (1) or DUO (2) only
   if (c === lobbyCount && lobbyPreviews.length) return;
   lobbyCount = c;
   rebuildLobbyPanels();
@@ -1073,7 +1059,6 @@ window.addEventListener('keydown', (e) => {
     else if (e.code === 'KeyD') changeSlotField(0, 1);
     else if (e.code === 'Digit1') setLobbyCount(1);
     else if (e.code === 'Digit2') setLobbyCount(2);
-    else if (e.code === 'Digit3') setLobbyCount(3);
   } else if (screenState === 'pause') {
     if (e.code === 'ArrowUp' || e.code === 'KeyW') { pauseSel = (pauseSel + pauseOpts.length - 1) % pauseOpts.length; renderPauseSel(); }
     else if (e.code === 'ArrowDown' || e.code === 'KeyS') { pauseSel = (pauseSel + 1) % pauseOpts.length; renderPauseSel(); }
@@ -1091,7 +1076,6 @@ game.onFrame = (dt) => {
   vignettesEl.style.display = showHud ? '' : 'none';
   promptsEl.style.display = showHud ? '' : 'none';
   hudsEl.style.display = showHud ? '' : 'none';
-  if (!showHud) sharedPanelEl.style.display = 'none';
   debugEl.style.display = (showDebug && showHud) ? 'block' : 'none';
   if (!showHud) { surviveTimerEl.classList.add('hidden'); bossBarEl.classList.add('hidden'); return; }
 
