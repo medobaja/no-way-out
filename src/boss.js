@@ -10,6 +10,21 @@ import { segment, bakeByMaterial, disposeGroup } from './monsterutil.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
 
+// Charred-bark body texture (cached + reused across boss instances — never disposed,
+// like a shared asset; sRGB, tiled, crisp). The orange lava-cracks in the image also
+// drive the emissive so they GLOW; the burnt-black bark stays dark.
+let _barkTex = null;
+function barkTexture() {
+  if (_barkTex) return _barkTex;
+  _barkTex = new THREE.TextureLoader().load('/textures/boss_bark.jpg');
+  _barkTex.colorSpace = THREE.SRGBColorSpace;
+  _barkTex.wrapS = _barkTex.wrapT = THREE.RepeatWrapping;
+  _barkTex.repeat.set(2.5, 2);
+  _barkTex.anisotropy = 16;     // clamped to the GPU's real max by three
+  _barkTex.generateMipmaps = true;
+  return _barkTex;
+}
+
 // Each attack: windup (telegraph) -> active -> recover. Bigger + harder than the
 // first pass; all stay telegraphed so they're dodgeable on foot (walk 5 m/s):
 //   pound has a 1.5s windup x 5 = 7.5m of run vs its 9m radius, etc.
@@ -71,11 +86,14 @@ export class Boss {
   }
 
   _build() {
-    const wood = new THREE.MeshStandardMaterial({ color: 0x5a3818, roughness: 0.88 });
+    // Charred-bark body: the photo IS the wood AND the glowing lava cracks (used as
+    // emissiveMap, so the orange cracks glow while the burnt-black bark stays dark).
+    // One material on the log body + arms; the bat/legs/brows keep plain dark wood.
+    const bark = barkTexture();
+    const wood = new THREE.MeshStandardMaterial({ map: bark, emissiveMap: bark, emissive: 0xffffff, emissiveIntensity: 1.2, roughness: 0.95 });
     const woodDark = new THREE.MeshStandardMaterial({ color: 0x2c1c0c, roughness: 0.92 });
-    this.wood = wood; // hit-flash target
+    this.wood = wood; // body material + hit-flash target
     this._eyeMat = new THREE.MeshStandardMaterial({ color: 0xffae3a, emissive: 0xff5a00, emissiveIntensity: 3.0, roughness: 0.4 });
-    this._crackMat = new THREE.MeshStandardMaterial({ color: 0xff6a10, emissive: 0xff4400, emissiveIntensity: 2.2, roughness: 0.6 });
     const white = new THREE.MeshStandardMaterial({ color: 0xe6dccb, roughness: 0.6 });
     const black = new THREE.MeshStandardMaterial({ color: 0x0a0503, roughness: 1 });
 
@@ -97,11 +115,6 @@ export class Boss {
       const tw = 0.12;
       const tt = new THREE.Mesh(new THREE.ConeGeometry(tw, 0.22, 4), white); tt.position.set(-0.4 + k * 0.16, 3.96, -1.0); tt.rotation.x = Math.PI; s.add(tt);
       const tb = new THREE.Mesh(new THREE.ConeGeometry(tw, 0.22, 4), white); tb.position.set(-0.4 + k * 0.16, 3.54, -1.0); s.add(tb);
-    }
-    // glowing corruption cracks down the trunk
-    for (let k = 0; k < 5; k++) {
-      const cr = new THREE.Mesh(new THREE.BoxGeometry(0.07, rand(0.6, 1.3), 0.06), this._crackMat);
-      cr.position.set(rand(-0.8, 0.8), rand(1.6, 3.8), -0.95 + rand(-0.1, 0.1)); cr.rotation.z = rand(-0.5, 0.5); s.add(cr);
     }
     for (const sx of [-1, 1]) { // stick legs + big feet
       s.add(segment({ x: sx * 0.55, y: 0.9, z: 0 }, { x: sx * 0.72, y: 0.5, z: 0.08 }, 0.16, woodDark));
@@ -152,17 +165,16 @@ export class Boss {
   takeDamage(amount, point, dir) {
     if (this.dead || this.state === 'intro') return; // invulnerable during the reveal
     this.health -= amount;
-    this._flash = 0.07; this._hitRecoil = 0.4;
-    this.wood.emissive.setHex(0x551800);
+    this._flash = 1; this._hitRecoil = 0.4; // flare the bark glow on hit (decayed in update)
     if (this.health <= 0) this._die();
   }
 
   update(dt, players) {
     if (this.dead) return;
-    if (this._flash > 0) { this._flash -= dt; if (this._flash <= 0) this.wood.emissive.setHex(0x000000); }
+    if (this._flash > 0) this._flash -= dt * 5; // hit flare decays (folded into the bark emissive below)
     this._eyeT += dt;
     this._eyeMat.emissiveIntensity = 2.6 + Math.sin(this._eyeT * 5) * 0.6;            // smouldering eyes
-    this._crackMat.emissiveIntensity = 1.8 + Math.sin(this._eyeT * 3 + 1) * 0.6;       // pulsing cracks
+    this.wood.emissiveIntensity = 1.1 + Math.sin(this._eyeT * 3) * 0.3 + Math.max(0, this._flash) * 2.4; // glowing bark lava-cracks + hit flare
     const pos = this.group.position;
 
     if (this.state === 'intro') { this._intro(dt); this._animMarkers(dt); return; }
@@ -390,8 +402,8 @@ export class Boss {
     this.ctx.audio?.stopBossMusic?.();
     this.ctx.audio?.monsterDie?.();
     this.ctx.effects.blood(this.group.position.clone().setY(2.5));
-    this.ctx.scene.remove(this.group);
-    this.ctx.scene.remove(this.fx); disposeGroup(this.fx); // free the decal pool
+    this.ctx.scene.remove(this.group); disposeGroup(this.group); // self-cleaning (idempotent if monsters.reset also runs); the cached bark texture survives (it's not a per-mesh dispose)
+    this.ctx.scene.remove(this.fx); disposeGroup(this.fx);       // free the decal pool
     this.ctx.onDefeated?.();
   }
 }

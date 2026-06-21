@@ -23,8 +23,9 @@ export function setMaxAnisotropy(n) { _maxAniso = Math.max(1, n | 0); }
 // cream-tiled "Poolrooms" with round columns + shallow green water. Texture
 // makers are function declarations (hoisted), so referencing them here is fine.
 const THEMES = {
-  default: { wall: loadYellowWallTexture, floor: makeCarpetTexture, ceil: makeCeilingTexture,
-             panelLit: 0xfff4d6, wallRough: 1, floorRough: 1, ceilRough: 1, pool: false },
+  default: { wall: loadYellowWallTexture, floor: loadCarpetTexture, ceil: loadCeilingTexture,
+             panelLit: 0xfff4d6, wallRough: 1, floorRough: 1, ceilRough: 1, pool: false,
+             floorRep: 0.5, ceilRep: 0.8 }, // carpet ~4 m / ceiling tiles ~0.6 m per image (tuned)
   pool:    { wall: makePoolWallTexture, floor: makePoolFloorTexture, ceil: makePoolCeilingTexture,
              panelLit: 0xeaf6ff, wallRough: 0.55, floorRough: 0.5, ceilRough: 0.7, pool: true },
 };
@@ -161,8 +162,8 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false, theme = 'def
     buildMixedGeometry(); // Level 3: per-zone walls/floor/ceiling (brick / pink / white)
   } else {
     // --- Single-theme floor + ceiling (one big plane each) ---
-    const floorTex = T.floor(); floorTex.repeat.set(cols, rows);
-    const ceilTex = T.ceil(); ceilTex.repeat.set(cols, rows);
+    const floorTex = T.floor(); floorTex.repeat.set(cols * (T.floorRep || 1), rows * (T.floorRep || 1));
+    const ceilTex = T.ceil(); ceilTex.repeat.set(cols * (T.ceilRep || 1), rows * (T.ceilRep || 1));
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldD),
       new THREE.MeshStandardMaterial({ map: floorTex, roughness: T.floorRough }));
     floor.rotation.x = -Math.PI / 2; floor.position.set(worldW / 2, 0, worldD / 2);
@@ -517,21 +518,28 @@ function canvasTex(c) {
 
 // --- Backrooms Level 0 surface textures ---
 
-// Real damp-yellow Backrooms wallpaper photo for the DEFAULT/yellow theme WALLS
-// (Level 0). It's a 1024² square; each wall face is 2 m wide × 4.5 m tall, so we
-// repeat it ~2 m per tile (x1, y2.25) → roughly square tiles, so the fleur pattern
-// reads at the right scale with no stretch. RepeatWrapping + mipmaps + max
-// anisotropy keep it crisp at the oblique split-screen angles; sRGB colour. Only
-// the default theme uses this — pool + mixed keep their own tile textures.
-function loadYellowWallTexture() {
-  const tex = new THREE.TextureLoader().load('/textures/wall_yellow.jpg');
+// Load a REAL tiling photo for the default/yellow theme (Level 0) surfaces: sRGB,
+// RepeatWrapping, mipmaps + max anisotropy (crisp at the oblique split-screen
+// angles). repeatX/Y is set for the walls (per-face); the floor/ceiling repeat is
+// driven by the plane size in the build, so those pass no repeat here. Only the
+// default theme uses these — pool + mixed keep their own tile textures.
+function loadTexture(url, repeatX, repeatY) {
+  const tex = new THREE.TextureLoader().load(url);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 2.25);
+  if (repeatX != null) tex.repeat.set(repeatX, repeatY);
   tex.anisotropy = _maxAniso;   // three clamps this to the GPU's real max
   tex.generateMipmaps = true;   // mipmaps on (default minFilter is trilinear)
   return tex;
 }
+// Damp-yellow Backrooms wallpaper — 1024² square; each wall face is 2 m × 4.5 m,
+// so repeat (1, 2.25) tiles it as ~2 m squares (fleur pattern at the right scale,
+// no stretch).
+function loadYellowWallTexture() { return loadTexture('/textures/wall_yellow.jpg', 1, 2.25); }
+// Damp mustard carpet + drop-ceiling tile photos (repeat set by the build → see
+// floorRep/ceilRep on the default theme).
+function loadCarpetTexture()  { return loadTexture('/textures/floor_carpet.jpg'); }
+function loadCeilingTexture() { return loadTexture('/textures/ceiling_tiles.jpg'); }
 
 // Procedural fallback (also used historically): mono-yellow damp wallpaper — faint
 // vertical banding, a subtle arch motif, grime blotches, and a darker baseboard.
