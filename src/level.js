@@ -24,9 +24,25 @@ const THEMES = {
              panelLit: 0xeaf6ff, wallRough: 0.55, floorRough: 0.5, ceilRough: 0.7, pool: true },
 };
 
+// Sub-level "zones" for the MIXED theme (Level 3). Different rooms of the one maze
+// use different looks so it feels like wandering through several sub-levels. Each
+// zone has its own wall/floor/ceiling textures + ceiling-light colour. The brick
+// cellblock is warm + moody (dark floor), pink is soft salmon tiles, white is a
+// bright clean tile tunnel.
+const MIXED_ORDER = ['brick', 'pink', 'white'];
+const ZONES = {
+  brick: { wall: makeBrickWallTexture, floor: makeBrickFloorTexture, ceil: makeBrickCeilingTexture,
+           wallRough: 0.9, floorRough: 0.95, ceilRough: 1, panelLit: 0xffae5a, litChance: 0.55 },
+  pink:  { wall: makePinkWallTexture,  floor: makePinkFloorTexture,  ceil: makePinkCeilingTexture,
+           wallRough: 0.6, floorRough: 0.5, ceilRough: 0.8, panelLit: 0xffd2dc, litChance: 0.85 },
+  white: { wall: makeWhiteWallTexture, floor: makeWhiteFloorTexture, ceil: makeWhiteCeilingTexture,
+           wallRough: 0.55, floorRough: 0.5, ceilRough: 0.7, panelLit: 0xffffff, litChance: 0.95 },
+};
+
 export function createLevel({ roomsX = 6, roomsZ = 6, dark = false, theme = 'default' } = {}) {
   const T = THEMES[theme] || THEMES.default;
   const pool = T.pool;
+  const mixed = theme === 'mixed'; // Level 3: per-zone mix of brick / pink / white looks
   // Big, wide open rooms in a grid that grows with the stage (3x3 up to 5x5).
   // Walls + pillars are instanced (one draw call each) and short fog hides far
   // distance, so even the large grids stay smooth across 3 split-screen views.
@@ -108,87 +124,192 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false, theme = 'def
 
   const isWall = (i, j) => (i < 0 || i >= cols || j < 0 || j >= rows) ? true : grid[j][i] === 1;
 
+  // --- Mixed-theme zones (Level 3): give each ROOM a sub-level look in contiguous
+  //     diagonal bands, so you wander brick (near the exit corner) -> pink (middle,
+  //     incl. the spawn room) -> white (far corner). zoneAt() maps any tile to its
+  //     room's zone. The maze layout + collision are unchanged — only the look. ---
+  const roomZone = [];
+  if (mixed) {
+    const span = Math.max(1, (ROOMS_X - 1) + (ROOMS_Z - 1));
+    for (let rz = 0; rz < ROOMS_Z; rz++) {
+      roomZone[rz] = [];
+      for (let rx = 0; rx < ROOMS_X; rx++) {
+        const f = (rx + rz) / span;
+        roomZone[rz][rx] = f < 0.34 ? 'brick' : (f < 0.67 ? 'pink' : 'white');
+      }
+    }
+  }
+  const zoneAt = (i, j) => {
+    const rx = Math.max(0, Math.min(ROOMS_X - 1, Math.floor((i - 1) / STEP)));
+    const rz = Math.max(0, Math.min(ROOMS_Z - 1, Math.floor((j - 1) / STEP)));
+    return roomZone[rz][rx];
+  };
+
   // --- Geometry ---
   const group = new THREE.Group();
   const worldW = cols * TILE, worldD = rows * TILE;
 
-  const floorTex = T.floor(); floorTex.repeat.set(cols, rows);
-  const ceilTex = T.ceil(); ceilTex.repeat.set(cols, rows);
-
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldD),
-    new THREE.MeshStandardMaterial({ map: floorTex, roughness: T.floorRough }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set(worldW / 2, 0, worldD / 2);
-  group.add(floor);
-
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldD),
-    new THREE.MeshStandardMaterial({ map: ceilTex, roughness: T.ceilRough }));
-  ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.set(worldW / 2, WALL_H, worldD / 2);
-  group.add(ceiling);
-
-  // Wall tiles in ONE InstancedMesh — a single draw call, still raycastable. In
-  // the pool theme the freestanding pillar tiles are pulled OUT and drawn as round
-  // columns instead; everything else (perimeter + maze walls) stays boxed. The
-  // collision grid is unchanged, so columns block + stop shots exactly as before.
-  const wallTex = T.wall();
-  const wallTiles = [], columnTiles = [];
-  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-    if (grid[j][i] !== 1) continue;
-    if (pool && pillarSet.has(j * cols + i)) columnTiles.push([i, j]);
-    else wallTiles.push([i, j]);
-  }
-  const walls = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(TILE, WALL_H, TILE),
-    new THREE.MeshStandardMaterial({ map: wallTex, roughness: T.wallRough }),
-    wallTiles.length
-  );
   const dummy = new THREE.Object3D();
-  wallTiles.forEach(([i, j], idx) => {
-    dummy.position.set((i + 0.5) * TILE, WALL_H / 2, (j + 0.5) * TILE);
-    dummy.updateMatrix();
-    walls.setMatrixAt(idx, dummy.matrix);
-  });
-  walls.instanceMatrix.needsUpdate = true;
-  walls.computeBoundingSphere(); // so raycasts/culling have correct bounds
-  group.add(walls);
+  const solids = []; // everything shots can hit (floor / ceiling / walls / columns)
 
-  // Round tiled columns (pool theme): one InstancedMesh of cylinders at the pillar
-  // tiles. Radius < tile so they sit inside their square collider. Shootable too.
-  let columns = null;
-  if (pool && columnTiles.length) {
-    const colTex = wallTex.clone(); colTex.repeat.set(2, 1); colTex.needsUpdate = true; // wrap tiles around
-    columns = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.8, 0.8, WALL_H, 16),
-      new THREE.MeshStandardMaterial({ map: colTex, roughness: T.wallRough }),
-      columnTiles.length
+  if (mixed) {
+    buildMixedGeometry(); // Level 3: per-zone walls/floor/ceiling (brick / pink / white)
+  } else {
+    // --- Single-theme floor + ceiling (one big plane each) ---
+    const floorTex = T.floor(); floorTex.repeat.set(cols, rows);
+    const ceilTex = T.ceil(); ceilTex.repeat.set(cols, rows);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldD),
+      new THREE.MeshStandardMaterial({ map: floorTex, roughness: T.floorRough }));
+    floor.rotation.x = -Math.PI / 2; floor.position.set(worldW / 2, 0, worldD / 2);
+    group.add(floor); solids.push(floor);
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldD),
+      new THREE.MeshStandardMaterial({ map: ceilTex, roughness: T.ceilRough }));
+    ceiling.rotation.x = Math.PI / 2; ceiling.position.set(worldW / 2, WALL_H, worldD / 2);
+    group.add(ceiling); solids.push(ceiling);
+
+    // Wall tiles in ONE InstancedMesh — a single draw call, still raycastable. In
+    // the pool theme the freestanding pillar tiles are pulled OUT and drawn as round
+    // columns instead; everything else (perimeter + maze walls) stays boxed. The
+    // collision grid is unchanged, so columns block + stop shots exactly as before.
+    const wallTex = T.wall();
+    const wallTiles = [], columnTiles = [];
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      if (grid[j][i] !== 1) continue;
+      if (pool && pillarSet.has(j * cols + i)) columnTiles.push([i, j]);
+      else wallTiles.push([i, j]);
+    }
+    const walls = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(TILE, WALL_H, TILE),
+      new THREE.MeshStandardMaterial({ map: wallTex, roughness: T.wallRough }),
+      wallTiles.length
     );
-    columnTiles.forEach(([i, j], idx) => {
+    wallTiles.forEach(([i, j], idx) => {
       dummy.position.set((i + 0.5) * TILE, WALL_H / 2, (j + 0.5) * TILE);
       dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
-      columns.setMatrixAt(idx, dummy.matrix);
+      walls.setMatrixAt(idx, dummy.matrix);
     });
-    columns.instanceMatrix.needsUpdate = true;
-    columns.computeBoundingSphere();
-    group.add(columns);
+    walls.instanceMatrix.needsUpdate = true;
+    walls.computeBoundingSphere(); // so raycasts/culling have correct bounds
+    group.add(walls); solids.push(walls);
+
+    // Round tiled columns (pool theme): one InstancedMesh of cylinders at the pillar
+    // tiles. Radius < tile so they sit inside their square collider. Shootable too.
+    if (pool && columnTiles.length) {
+      const colTex = wallTex.clone(); colTex.repeat.set(2, 1); colTex.needsUpdate = true; // wrap tiles around
+      const columns = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.8, 0.8, WALL_H, 16),
+        new THREE.MeshStandardMaterial({ map: colTex, roughness: T.wallRough }),
+        columnTiles.length
+      );
+      columnTiles.forEach(([i, j], idx) => {
+        dummy.position.set((i + 0.5) * TILE, WALL_H / 2, (j + 0.5) * TILE);
+        dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
+        columns.setMatrixAt(idx, dummy.matrix);
+      });
+      columns.instanceMatrix.needsUpdate = true;
+      columns.computeBoundingSphere();
+      group.add(columns); solids.push(columns);
+    }
+
+    // Shallow greenish water across the whole floor (pool theme): a single
+    // translucent, slightly-glossy plane just above the floor — ankle-deep and
+    // purely cosmetic (collision/movement ignore it). You see the tiled floor
+    // tinted green through it. depthWrite off so it blends over feet/floor cleanly.
+    if (pool) {
+      const waterTex = makeWaterTexture(); waterTex.repeat.set(cols * 0.5, rows * 0.5);
+      const water = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldD),
+        new THREE.MeshStandardMaterial({
+          map: waterTex, color: 0x4fae90, transparent: true, opacity: 0.6,
+          roughness: 0.16, metalness: 0.35, depthWrite: false,
+        }));
+      water.rotation.x = -Math.PI / 2; water.position.set(worldW / 2, 0.12, worldD / 2); // ~ankle height
+      water.renderOrder = 1; // after the opaque floor
+      group.add(water);
+    }
   }
 
-  // Shallow greenish water across the whole floor (pool theme): a single
-  // translucent, slightly-glossy plane just above the floor — ankle-deep and
-  // purely cosmetic (collision/movement ignore it). You see the tiled floor
-  // tinted green through it. depthWrite off so it blends over feet/floor cleanly.
-  let water = null;
-  if (pool) {
-    const waterTex = makeWaterTexture(); waterTex.repeat.set(cols * 0.5, rows * 0.5);
-    water = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldD),
-      new THREE.MeshStandardMaterial({
-        map: waterTex, color: 0x4fae90, transparent: true, opacity: 0.6,
-        roughness: 0.16, metalness: 0.35, depthWrite: false,
-      }));
-    water.rotation.x = -Math.PI / 2;
-    water.position.set(worldW / 2, 0.12, worldD / 2); // ~ankle height
-    water.renderOrder = 1; // after the opaque floor
-    group.add(water);
+  // --- Mixed theme (Level 3): build per-zone walls/floor/ceiling so different
+  //     parts of the maze read as different sub-levels. Each zone is a few extra
+  //     instanced draw calls (still 1 call per mesh). Shared base geometries are
+  //     reused across zones. The collision grid + LOS are untouched. ---
+  function buildMixedGeometry() {
+    const floorQuad = new THREE.PlaneGeometry(TILE, TILE); floorQuad.rotateX(-Math.PI / 2);
+    const ceilQuad = new THREE.PlaneGeometry(TILE, TILE); ceilQuad.rotateX(Math.PI / 2);
+    const wallBox = new THREE.BoxGeometry(TILE, WALL_H, TILE);
+    for (const zk of MIXED_ORDER) {
+      const Z = ZONES[zk];
+      const wt = [], ft = []; // this zone's wall tiles + floor tiles
+      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+        if (zoneAt(i, j) !== zk) continue;
+        if (grid[j][i] === 1) wt.push([i, j]); else ft.push([i, j]);
+      }
+      if (wt.length) {
+        const m = new THREE.InstancedMesh(wallBox, new THREE.MeshStandardMaterial({ map: Z.wall(), roughness: Z.wallRough }), wt.length);
+        wt.forEach(([i, j], idx) => { dummy.position.set((i + 0.5) * TILE, WALL_H / 2, (j + 0.5) * TILE); dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); m.setMatrixAt(idx, dummy.matrix); });
+        m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); group.add(m); solids.push(m);
+      }
+      if (ft.length) {
+        const fm = new THREE.InstancedMesh(floorQuad, new THREE.MeshStandardMaterial({ map: Z.floor(), roughness: Z.floorRough }), ft.length);
+        const cm = new THREE.InstancedMesh(ceilQuad, new THREE.MeshStandardMaterial({ map: Z.ceil(), roughness: Z.ceilRough }), ft.length);
+        ft.forEach(([i, j], idx) => {
+          dummy.rotation.set(0, 0, 0);
+          dummy.position.set((i + 0.5) * TILE, 0, (j + 0.5) * TILE); dummy.updateMatrix(); fm.setMatrixAt(idx, dummy.matrix);
+          dummy.position.set((i + 0.5) * TILE, WALL_H, (j + 0.5) * TILE); dummy.updateMatrix(); cm.setMatrixAt(idx, dummy.matrix);
+        });
+        fm.instanceMatrix.needsUpdate = true; fm.computeBoundingSphere(); group.add(fm); solids.push(fm);
+        cm.instanceMatrix.needsUpdate = true; cm.computeBoundingSphere(); group.add(cm); solids.push(cm);
+      }
+    }
+    buildBrickBars();     // cellblock grates in the brick zone
+    buildWetFloorSigns(); // a couple of wet-floor signs in the pink zone
+  }
+
+  // Cell-block bars: a sparse scatter of vertical-bar grates over brick-zone wall
+  // faces that open onto a room. One InstancedMesh of thin bars (decorative; not
+  // a collider, so shots + the player pass between them).
+  function buildBrickBars() {
+    const bars = [], dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    let grates = 0;
+    for (let j = 1; j < rows - 1 && grates < 14; j++) {
+      for (let i = 1; i < cols - 1 && grates < 14; i++) {
+        if (grid[j][i] !== 1 || zoneAt(i, j) !== 'brick' || Math.random() > 0.16) continue;
+        for (const [dx, dz] of dirs) {
+          if (grid[j + dz][i + dx] !== 0) continue; // face must open onto floor
+          const fx = (i + 0.5) * TILE + dx * (TILE / 2 - 0.06);
+          const fz = (j + 0.5) * TILE + dz * (TILE / 2 - 0.06);
+          for (let b = -1.5; b <= 1.5; b += 1) { // 4 bars across the 2 m face
+            bars.push([fx + (-dz) * b * 0.46, fz + dx * b * 0.46]);
+          }
+          grates++; break;
+        }
+      }
+    }
+    if (!bars.length) return;
+    const m = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.035, 0.035, 2.6, 6),
+      new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.6, metalness: 0.6 }),
+      bars.length);
+    bars.forEach(([x, z], idx) => { dummy.position.set(x, 1.3, z); dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); m.setMatrixAt(idx, dummy.matrix); });
+    m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); group.add(m);
+  }
+
+  // A couple of yellow A-frame "wet floor" signs standing in pink-zone rooms.
+  function buildWetFloorSigns() {
+    const spots = [];
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) if (grid[j][i] === 0 && zoneAt(i, j) === 'pink') spots.push([i, j]);
+    if (!spots.length) return;
+    const mat = new THREE.MeshStandardMaterial({ color: 0xe8c020, roughness: 0.7, side: THREE.DoubleSide });
+    for (let s = 0; s < Math.min(2, spots.length); s++) {
+      const [i, j] = spots[randInt(spots.length)];
+      const sign = new THREE.Group();
+      for (const side of [-1, 1]) {
+        const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.5), mat);
+        panel.position.set(0, 0.3, side * 0.09); panel.rotation.x = side * 0.32; sign.add(panel);
+      }
+      sign.position.set((i + 0.5) * TILE, 0, (j + 0.5) * TILE);
+      sign.rotation.y = Math.random() * Math.PI;
+      group.add(sign);
+    }
   }
 
   // Solid props (bodies/desks/chairs) register a circular collider here so the
@@ -309,13 +430,16 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false, theme = 'def
   const pDummy = new THREE.Object3D();
   const litColor = new THREE.Color(T.panelLit), deadColor = new THREE.Color(0x39392f);
   const litChance = dark ? 0.12 : 0.84; // dark stages: most panels are dead/off
+  const _zc = new THREE.Color();
   panelCells.forEach(([i, j], idx) => {
     const ctr = tileCenter(i, j);
     pDummy.position.set(ctr.x, WALL_H - 0.06, ctr.z);
     pDummy.rotation.set(-Math.PI / 2, 0, 0); // face down into the room
     pDummy.updateMatrix();
     panels.setMatrixAt(idx, pDummy.matrix);
-    panels.setColorAt(idx, Math.random() < litChance ? litColor : deadColor);
+    let lc = litColor, chance = litChance;
+    if (mixed) { const Z = ZONES[zoneAt(i, j)]; lc = _zc.setHex(Z.panelLit); chance = Z.litChance; } // each zone's own ceiling-light colour + density
+    panels.setColorAt(idx, Math.random() < chance ? lc : deadColor);
   });
   panels.instanceMatrix.needsUpdate = true;
   if (panels.instanceColor) panels.instanceColor.needsUpdate = true;
@@ -372,7 +496,7 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false, theme = 'def
 
   return {
     group, collide, groundHeightAt, losClear, randomFloorPoint, spawnPoints, exitPoint, setExitLocked, interactables, corpses,
-    solids: columns ? [floor, ceiling, walls, columns] : [floor, ceiling, walls],
+    solids,
     bounds: { minX: 0, maxX: worldW, minZ: 0, maxZ: worldD },
     ceilingY: WALL_H,
   };
@@ -552,5 +676,131 @@ function makeWaterTexture() {
     x.bezierCurveTo(s * 0.3, yy - 12, s * 0.6, yy + 12, s, yy + (Math.random() - 0.5) * 20);
     x.stroke();
   }
+  return canvasTex(c);
+}
+
+// --- Mixed-theme (Level 3) zone textures: BRICK cellblock, PINK tiles, WHITE tiles ---
+
+// Brick: warm red-orange running-bond brick on dark mortar (maps once per wall face).
+function makeBrickWallTexture() {
+  const w = 160, h = 360, c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  x.fillStyle = '#2a201a'; x.fillRect(0, 0, w, h); // dark mortar bed
+  const bh = 24, bw = 52, gap = 3;
+  for (let row = 0, yy = 0; yy < h; row++, yy += bh) {
+    const off = (row % 2) ? -bw / 2 : 0; // running bond
+    for (let xx = off; xx < w; xx += bw) {
+      const r = 150 + (Math.random() * 40 - 20), g = 70 + (Math.random() * 24 - 12), b = 44 + (Math.random() * 18 - 9);
+      x.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`;
+      x.fillRect(xx + gap, yy + gap, bw - gap * 2, bh - gap * 2);
+    }
+  }
+  for (let k = 0; k < 14; k++) { // soot/grime
+    const gx = Math.random() * w, gy = Math.random() * h, rr = 6 + Math.random() * 16;
+    const g = x.createRadialGradient(gx, gy, 0, gx, gy, rr);
+    g.addColorStop(0, 'rgba(10,6,4,0.18)'); g.addColorStop(1, 'rgba(10,6,4,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(gx, gy, rr, 0, Math.PI * 2); x.fill();
+  }
+  return canvasTex(c);
+}
+
+// Brick floor: dark grey speckled concrete (keeps the cellblock zone moody).
+function makeBrickFloorTexture() {
+  const s = 128, c = document.createElement('canvas'); c.width = c.height = s;
+  const x = c.getContext('2d');
+  x.fillStyle = '#3a342e'; x.fillRect(0, 0, s, s);
+  const img = x.getImageData(0, 0, s, s), d = img.data;
+  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 26; d[i] += n; d[i + 1] += n; d[i + 2] += n * 0.9; }
+  x.putImageData(img, 0, 0);
+  return canvasTex(c);
+}
+
+// Brick ceiling: near-black panel (the warm ceiling lights read against it).
+function makeBrickCeilingTexture() {
+  const s = 128, c = document.createElement('canvas'); c.width = c.height = s;
+  const x = c.getContext('2d');
+  x.fillStyle = '#1d1916'; x.fillRect(0, 0, s, s);
+  x.strokeStyle = 'rgba(0,0,0,0.5)'; x.lineWidth = 3; x.strokeRect(1.5, 1.5, s - 3, s - 3);
+  return canvasTex(c);
+}
+
+// Pink: salmon wall tiles with grout + a maroon baseboard band (per wall face).
+function makePinkWallTexture() {
+  const w = 160, h = 360, c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  const cols = 4, rowsT = 9, tw = w / cols, th = h / rowsT;
+  for (let r = 0; r < rowsT; r++) for (let col = 0; col < cols; col++) {
+    const v = (Math.random() - 0.5) * 14;
+    x.fillStyle = `rgb(${214 + v | 0},${140 + v | 0},${128 + v | 0})`;
+    x.fillRect(col * tw, r * th, tw, th);
+  }
+  x.fillStyle = '#5a2630'; x.fillRect(0, h - th, w, th); // maroon baseboard
+  x.strokeStyle = 'rgba(150,90,84,0.5)'; x.lineWidth = 2;
+  for (let col = 0; col <= cols; col++) { x.beginPath(); x.moveTo(col * tw, 0); x.lineTo(col * tw, h); x.stroke(); }
+  for (let r = 0; r <= rowsT; r++) { x.beginPath(); x.moveTo(0, r * th); x.lineTo(w, r * th); x.stroke(); }
+  return canvasTex(c);
+}
+
+// Pink floor: large light-salmon tiles with grout.
+function makePinkFloorTexture() {
+  const s = 128, c = document.createElement('canvas'); c.width = c.height = s;
+  const x = c.getContext('2d');
+  const n = 2, t = s / n;
+  for (let r = 0; r < n; r++) for (let col = 0; col < n; col++) {
+    const v = (Math.random() - 0.5) * 12;
+    x.fillStyle = `rgb(${224 + v | 0},${168 + v | 0},${156 + v | 0})`;
+    x.fillRect(col * t, r * t, t, t);
+  }
+  x.strokeStyle = 'rgba(150,96,90,0.5)'; x.lineWidth = 3;
+  for (let k = 0; k <= n; k++) { x.beginPath(); x.moveTo(k * t, 0); x.lineTo(k * t, s); x.stroke(); x.beginPath(); x.moveTo(0, k * t); x.lineTo(s, k * t); x.stroke(); }
+  return canvasTex(c);
+}
+
+// Pink ceiling: light pinkish-white panel.
+function makePinkCeilingTexture() {
+  const s = 128, c = document.createElement('canvas'); c.width = c.height = s;
+  const x = c.getContext('2d');
+  x.fillStyle = '#e6d2cc'; x.fillRect(0, 0, s, s);
+  x.strokeStyle = 'rgba(150,120,116,0.4)'; x.lineWidth = 3; x.strokeRect(1.5, 1.5, s - 3, s - 3);
+  return canvasTex(c);
+}
+
+// White: bright white small wall tiles with light-grey grout (per wall face).
+function makeWhiteWallTexture() {
+  const w = 160, h = 360, c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  const cols = 6, rowsT = 14, tw = w / cols, th = h / rowsT;
+  for (let r = 0; r < rowsT; r++) for (let col = 0; col < cols; col++) {
+    const v = (Math.random() - 0.5) * 8;
+    x.fillStyle = `rgb(${236 + v | 0},${240 + v | 0},${240 + v | 0})`;
+    x.fillRect(col * tw, r * th, tw, th);
+  }
+  x.strokeStyle = 'rgba(170,180,182,0.55)'; x.lineWidth = 1.5;
+  for (let col = 0; col <= cols; col++) { x.beginPath(); x.moveTo(col * tw, 0); x.lineTo(col * tw, h); x.stroke(); }
+  for (let r = 0; r <= rowsT; r++) { x.beginPath(); x.moveTo(0, r * th); x.lineTo(w, r * th); x.stroke(); }
+  return canvasTex(c);
+}
+
+// White floor: bright white tiles with grout.
+function makeWhiteFloorTexture() {
+  const s = 128, c = document.createElement('canvas'); c.width = c.height = s;
+  const x = c.getContext('2d');
+  const n = 4, t = s / n;
+  for (let r = 0; r < n; r++) for (let col = 0; col < n; col++) {
+    const v = (Math.random() - 0.5) * 8;
+    x.fillStyle = `rgb(${230 + v | 0},${234 + v | 0},${234 + v | 0})`;
+    x.fillRect(col * t, r * t, t, t);
+  }
+  x.strokeStyle = 'rgba(168,178,180,0.5)'; x.lineWidth = 2;
+  for (let k = 0; k <= n; k++) { x.beginPath(); x.moveTo(k * t, 0); x.lineTo(k * t, s); x.stroke(); x.beginPath(); x.moveTo(0, k * t); x.lineTo(s, k * t); x.stroke(); }
+  return canvasTex(c);
+}
+
+// White ceiling: bright white panel.
+function makeWhiteCeilingTexture() {
+  const s = 128, c = document.createElement('canvas'); c.width = c.height = s;
+  const x = c.getContext('2d');
+  x.fillStyle = '#eef1f1'; x.fillRect(0, 0, s, s);
+  x.strokeStyle = 'rgba(150,162,164,0.4)'; x.lineWidth = 3; x.strokeRect(1.5, 1.5, s - 3, s - 3);
   return canvasTex(c);
 }
