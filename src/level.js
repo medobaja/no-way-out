@@ -26,8 +26,8 @@ const THEMES = {
   default: { wall: loadYellowWallTexture, floor: loadCarpetTexture, ceil: loadCeilingTexture,
              panelLit: 0xfff4d6, wallRough: 1, floorRough: 1, ceilRough: 1, pool: false,
              floorRep: 0.5, ceilRep: 0.8 }, // carpet ~4 m / ceiling tiles ~0.6 m per image (tuned)
-  pool:    { wall: makePoolWallTexture, floor: makePoolFloorTexture, ceil: makePoolCeilingTexture,
-             panelLit: 0xeaf6ff, wallRough: 0.55, floorRough: 0.5, ceilRough: 0.7, pool: true },
+  pool:    { wall: loadPoolWallTexture, column: makePoolWallTexture, floor: makePoolFloorTexture, ceil: makePoolCeilingTexture,
+             panelLit: 0xeaf6ff, wallRough: 0.55, floorRough: 0.5, ceilRough: 0.7, pool: true }, // photo tiles on the box walls; columns keep the procedural texture
 };
 
 // Sub-level "zones" for the MIXED theme (Level 3). Different rooms of the one maze
@@ -198,10 +198,29 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false, theme = 'def
     walls.computeBoundingSphere(); // so raycasts/culling have correct bounds
     group.add(walls); solids.push(walls);
 
+    // Dark-green wainscot band along the bottom of the pool box walls (the poolrooms
+    // signature) — the photo tiles don't carry it, so wrap each wall tile's lower ~1 m
+    // in a short green box. One InstancedMesh; decorative (not in solids).
+    if (pool && wallTiles.length) {
+      const bandH = 1.0;
+      const band = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(TILE + 0.05, bandH, TILE + 0.05),
+        new THREE.MeshStandardMaterial({ color: 0x2c4a3a, roughness: 0.5, metalness: 0.1 }),
+        wallTiles.length
+      );
+      wallTiles.forEach(([i, j], idx) => {
+        dummy.position.set((i + 0.5) * TILE, bandH / 2, (j + 0.5) * TILE);
+        dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
+        band.setMatrixAt(idx, dummy.matrix);
+      });
+      band.instanceMatrix.needsUpdate = true; band.computeBoundingSphere(); group.add(band);
+    }
+
     // Round tiled columns (pool theme): one InstancedMesh of cylinders at the pillar
     // tiles. Radius < tile so they sit inside their square collider. Shootable too.
+    // Columns keep their own procedural tile texture (T.column) — left as they were.
     if (pool && columnTiles.length) {
-      const colTex = wallTex.clone(); colTex.repeat.set(2, 1); colTex.needsUpdate = true; // wrap tiles around
+      const colTex = (T.column || T.wall)(); colTex.repeat.set(2, 1); colTex.needsUpdate = true; // wrap tiles around
       const columns = new THREE.InstancedMesh(
         new THREE.CylinderGeometry(0.8, 0.8, WALL_H, 16),
         new THREE.MeshStandardMaterial({ map: colTex, roughness: T.wallRough }),
@@ -540,6 +559,11 @@ function loadYellowWallTexture() { return loadTexture('/textures/wall_yellow.jpg
 // floorRep/ceilRep on the default theme).
 function loadCarpetTexture()  { return loadTexture('/textures/floor_carpet.jpg'); }
 function loadCeilingTexture() { return loadTexture('/textures/ceiling_tiles.jpg'); }
+// White/cream ceramic poolroom wall tiles — a 1024² seamless 8×8 tile grid; on the
+// 2 m × 4.5 m wall face, repeat (0.5, 1.125) reads as ~0.5 m tiles, grout-aligned
+// (both are multiples of 1/8) so there's no stretch or mid-tile seam. POOL WALLS
+// only — the pool floor/columns/water keep their own procedural textures.
+function loadPoolWallTexture() { return loadTexture('/textures/pool_wall.jpg', 0.5, 1.125); }
 
 // Procedural fallback (also used historically): mono-yellow damp wallpaper — faint
 // vertical banding, a subtle arch motif, grime blotches, and a darker baseboard.
