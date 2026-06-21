@@ -521,7 +521,7 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false, theme = 'def
 
   return {
     group, collide, groundHeightAt, losClear, randomFloorPoint, spawnPoints, exitPoint, setExitLocked, interactables, corpses,
-    solids,
+    solids, water: pool, // pool theme = ankle-deep water across the floor (drives the wet-step sound)
     bounds: { minX: 0, maxX: worldW, minZ: 0, maxZ: worldD },
     ceilingY: WALL_H,
   };

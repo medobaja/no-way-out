@@ -57,6 +57,7 @@ const SOUND_URLS = {
   hurt: '/sounds/hurt.mp3', flashlight: '/sounds/flashlight.mp3', funny1: '/sounds/funny1.mp3', funny2: '/sounds/funny2.mp3',
   boss_intro: '/sounds/boss_intro.mp3', boss_music: '/sounds/boss_music.mp3',
   heal: '/sounds/heal.mp3', kill: '/sounds/kill.mp3',
+  box1: '/sounds/box1.mp3', box2: '/sounds/box2.mp3', box3: '/sounds/box3.mp3', // the boxes challenge (Level 2)
 };
 let audioUnlocked = false;
 function unlockAudio() {
@@ -1289,13 +1290,19 @@ game.onFrame = (dt) => {
         }
       }
     }
-    if (show) { pr.textContent = `Hold E to revive ${name}`; pr.style.display = 'block'; }
+    if (show) { pr.textContent = `Hold ○ to revive ${name}`; pr.style.display = 'block'; }
     else {
-      // No revive nearby — show an interaction prompt if standing by a usable prop.
+      // No revive nearby — show an interaction prompt (controller button) if standing
+      // by a usable prop (button/radio/TV) or one of the boxes.
       let useText = '';
-      if (!isBot && !pl.downed && game.world.interactables) {
-        const it = game.world.interactables.nearest(pl.body.position.x, pl.body.position.z);
-        if (it) useText = it.prompt;
+      if (!isBot && !pl.downed) {
+        if (game.world.interactables) {
+          const it = game.world.interactables.nearest(pl.body.position.x, pl.body.position.z);
+          if (it) useText = it.prompt;
+        }
+        if (!useText && game.world.objective && game.world.objective.nearPrompt) {
+          useText = game.world.objective.nearPrompt(pl.body.position.x, pl.body.position.z) || '';
+        }
       }
       if (useText) { pr.textContent = useText; pr.style.display = 'block'; }
       else pr.style.display = 'none';

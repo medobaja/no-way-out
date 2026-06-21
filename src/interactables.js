@@ -67,7 +67,7 @@ export function makeWallButton(variant = 0) {
 
   let flash = 0;
   return {
-    group: g, radius: 2.1, prompt: 'Press E — button', solid: false,
+    group: g, radius: 2.1, prompt: 'Press ○ — button', solid: false,
     use(ctx) { flash = 1; if (blue) ctx.audio?.button2?.(); else ctx.audio?.button1?.(); },
     tick(dt) {
       if (flash > 0) flash = Math.max(0, flash - dt * 2.2);
@@ -107,7 +107,7 @@ export function makeRadio() {
 
   let on = false, t = 0;
   return {
-    group: g, radius: 1.9, prompt: 'Press E — radio', box: { hx: 0.22, hz: 0.11, top: 0.27 },
+    group: g, radius: 1.9, prompt: 'Press ○ — radio', box: { hx: 0.22, hz: 0.11, top: 0.27 },
     use(ctx) { on = !on; if (on) ctx.audio?.radio?.(); },
     tick(dt) {
       t += dt;
@@ -143,7 +143,7 @@ export function makeTV() {
 
   let on = false, t = 0;
   return {
-    group: g, radius: 2.0, prompt: 'Press E — TV', box: { hx: 0.31, hz: 0.23, top: 0.56 },
+    group: g, radius: 2.0, prompt: 'Press ○ — TV', box: { hx: 0.31, hz: 0.23, top: 0.56 },
     use(ctx) { on = !on; if (on) ctx.audio?.radio?.(); },
     tick(dt) {
       t += dt;

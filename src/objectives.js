@@ -198,9 +198,10 @@ function switchesObjective(def, ctx) {
           const lv = levers[k];
           if (lv.on) continue;
           if (Math.hypot(pl.body.position.x - lv.x, pl.body.position.z - lv.z) > 2.0) continue;
-          if (k === next) {            // correct lever in the sequence
-            setLever(lv, true); next++;
-            audio?.button1?.();
+          if (k === next) {            // correct box in the sequence
+            setLever(lv, true);
+            audio?.box?.(next + 1);    // box1 / box2 / box3 for the 1st / 2nd / 3rd box
+            next++;
           } else {                     // wrong order — reset the whole sequence
             for (const r of levers) setLever(r, false);
             next = 0;
@@ -210,9 +211,16 @@ function switchesObjective(def, ctx) {
         }
       }
     },
+    // Show an interact prompt when standing by an un-activated box.
+    nearPrompt(x, z) {
+      for (const lv of levers) {
+        if (!lv.on && Math.hypot(x - lv.x, z - lv.z) <= 2.0) return 'Press ○ — box';
+      }
+      return null;
+    },
     get complete() { return next >= total; },
     hintText() {
-      return next >= total ? DONE_HINT : `Pull the levers in order (1 → ${total})   ${next}/${total}`;
+      return next >= total ? DONE_HINT : `Pull the boxes in order (1 → ${total})   ${next}/${total}`;
     },
     dispose() { for (const lv of levers) scene.remove(lv.group); },
   };

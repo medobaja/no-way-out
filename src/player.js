@@ -312,7 +312,8 @@ export class Player {
     if (this.onGround && moving) {
       this._stepTimer -= dt;
       if (this._stepTimer <= 0) {
-        this.audio?.footstep(!!input.sprint);
+        if (this.level.water) this.audio?.waterStep?.(); // ankle-deep pool water → wet splash
+        else this.audio?.footstep(!!input.sprint);
         this._stepTimer = input.sprint ? 0.30 : 0.45;
       }
     } else {

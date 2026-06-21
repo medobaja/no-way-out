@@ -168,6 +168,16 @@ export class Audio {
     });
   }
 
+  // Soft wet splash for moving through the ankle-deep pool water (Level 2). Quiet,
+  // a touch brighter than the dry footstep, with a little splashy tail.
+  waterStep() {
+    this._noiseBurst({ dur: 0.12, type: 'bandpass', freq: 900, q: 0.8, gain: 0.10 });
+    this._noiseBurst({ dur: 0.18, type: 'highpass', freq: 1700, gain: 0.045, delay: 0.02 });
+  }
+
+  // The boxes challenge (Level 2) — one clip per box, in sequence (box1/box2/box3).
+  box(n) { this.play('box' + n, { gain: 0.55 }); }
+
   jump() { this._tone({ freq: 300, slideTo: 540, dur: 0.15, type: 'sine', gain: 0.22 }); }
 
   land() {

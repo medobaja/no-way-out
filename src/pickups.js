@@ -156,7 +156,7 @@ export class AmmoManager {
         if (d <= AMMO_RANGE) {
           p.weapons.addAmmo(b.amounts);
           b.collect();
-          this.ctx.audio?.ammo?.(); // ammo pickup sound
+          this.ctx.audio?.heal?.(); // ammo pickup uses the same sound as a health pickup (heal.mp3)
           break;
         }
       }
