@@ -27,6 +27,10 @@ export function createScene() {
 // primary light source (the few still-lit ceiling panels glow as eerie markers).
 export function applyMood(env, dark) {
   const { scene, ambient, hemi } = env;
+  // Restore the warm Level-0 light COLOURS (a themed stage like the Poolrooms
+  // tints these cooler, so reset them whenever a normal/dark stage loads).
+  ambient.color.setHex(0xfff4d6);
+  hemi.color.setHex(0xfff6da); hemi.groundColor.setHex(0x6b5e2e);
   if (dark) {
     ambient.intensity = 0.06; hemi.intensity = 0.05;
     scene.fog.color.setHex(0x05060a); scene.background.setHex(0x05060a);

@@ -14,7 +14,19 @@ const STEP = ROOM + 1; // room + 1 wall tile between rooms
 
 const randInt = (n) => Math.floor(Math.random() * n);
 
-export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
+// Per-stage surface theme. 'default' = the yellow Level-0 look; 'pool' = the
+// cream-tiled "Poolrooms" with round columns + shallow green water. Texture
+// makers are function declarations (hoisted), so referencing them here is fine.
+const THEMES = {
+  default: { wall: makeWallpaperTexture, floor: makeCarpetTexture, ceil: makeCeilingTexture,
+             panelLit: 0xfff4d6, wallRough: 1, floorRough: 1, ceilRough: 1, pool: false },
+  pool:    { wall: makePoolWallTexture, floor: makePoolFloorTexture, ceil: makePoolCeilingTexture,
+             panelLit: 0xeaf6ff, wallRough: 0.55, floorRough: 0.5, ceilRough: 0.7, pool: true },
+};
+
+export function createLevel({ roomsX = 6, roomsZ = 6, dark = false, theme = 'default' } = {}) {
+  const T = THEMES[theme] || THEMES.default;
+  const pool = T.pool;
   // Big, wide open rooms in a grid that grows with the stage (3x3 up to 5x5).
   // Walls + pillars are instanced (one draw call each) and short fog hides far
   // distance, so even the large grids stay smooth across 3 split-screen views.
@@ -80,6 +92,7 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
   const spawnRoomX = Math.floor(ROOMS_X / 2), spawnRoomZ = Math.floor(ROOMS_Z / 2);
   const pillarOffs = [];
   for (let a = 1; a < ROOM; a += 3) pillarOffs.push(a); // ROOM=8 → [1, 4, 7] (3×3 grid per room)
+  const pillarSet = new Set(); // freestanding-column tiles (j*cols+i) — round columns in the pool theme
   for (let rz = 0; rz < ROOMS_Z; rz++) {
     for (let rx = 0; rx < ROOMS_X; rx++) {
       if (rx === spawnRoomX && rz === spawnRoomZ) continue; // keep the spawn room open + clear
@@ -88,6 +101,7 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
         const i = o.i + di, j = o.j + dj;
         if (Math.abs(i - exitI) <= 1 && Math.abs(j - exitJ) <= 1) continue; // keep the exit clear
         grid[j][i] = 1;
+        pillarSet.add(j * cols + i);
       }
     }
   }
@@ -98,27 +112,35 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
   const group = new THREE.Group();
   const worldW = cols * TILE, worldD = rows * TILE;
 
-  const floorTex = makeCarpetTexture(); floorTex.repeat.set(cols, rows);
-  const ceilTex = makeCeilingTexture(); ceilTex.repeat.set(cols, rows);
+  const floorTex = T.floor(); floorTex.repeat.set(cols, rows);
+  const ceilTex = T.ceil(); ceilTex.repeat.set(cols, rows);
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldD),
-    new THREE.MeshStandardMaterial({ map: floorTex, roughness: 1 }));
+    new THREE.MeshStandardMaterial({ map: floorTex, roughness: T.floorRough }));
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(worldW / 2, 0, worldD / 2);
   group.add(floor);
 
   const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldD),
-    new THREE.MeshStandardMaterial({ map: ceilTex, roughness: 1 }));
+    new THREE.MeshStandardMaterial({ map: ceilTex, roughness: T.ceilRough }));
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set(worldW / 2, WALL_H, worldD / 2);
   group.add(ceiling);
 
-  // All walls in ONE InstancedMesh — a single draw call, still raycastable.
-  const wallTiles = [];
-  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) if (grid[j][i] === 1) wallTiles.push([i, j]);
+  // Wall tiles in ONE InstancedMesh — a single draw call, still raycastable. In
+  // the pool theme the freestanding pillar tiles are pulled OUT and drawn as round
+  // columns instead; everything else (perimeter + maze walls) stays boxed. The
+  // collision grid is unchanged, so columns block + stop shots exactly as before.
+  const wallTex = T.wall();
+  const wallTiles = [], columnTiles = [];
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    if (grid[j][i] !== 1) continue;
+    if (pool && pillarSet.has(j * cols + i)) columnTiles.push([i, j]);
+    else wallTiles.push([i, j]);
+  }
   const walls = new THREE.InstancedMesh(
     new THREE.BoxGeometry(TILE, WALL_H, TILE),
-    new THREE.MeshStandardMaterial({ map: makeWallpaperTexture(), roughness: 1 }),
+    new THREE.MeshStandardMaterial({ map: wallTex, roughness: T.wallRough }),
     wallTiles.length
   );
   const dummy = new THREE.Object3D();
@@ -130,6 +152,44 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
   walls.instanceMatrix.needsUpdate = true;
   walls.computeBoundingSphere(); // so raycasts/culling have correct bounds
   group.add(walls);
+
+  // Round tiled columns (pool theme): one InstancedMesh of cylinders at the pillar
+  // tiles. Radius < tile so they sit inside their square collider. Shootable too.
+  let columns = null;
+  if (pool && columnTiles.length) {
+    const colTex = wallTex.clone(); colTex.repeat.set(2, 1); colTex.needsUpdate = true; // wrap tiles around
+    columns = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.8, 0.8, WALL_H, 16),
+      new THREE.MeshStandardMaterial({ map: colTex, roughness: T.wallRough }),
+      columnTiles.length
+    );
+    columnTiles.forEach(([i, j], idx) => {
+      dummy.position.set((i + 0.5) * TILE, WALL_H / 2, (j + 0.5) * TILE);
+      dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
+      columns.setMatrixAt(idx, dummy.matrix);
+    });
+    columns.instanceMatrix.needsUpdate = true;
+    columns.computeBoundingSphere();
+    group.add(columns);
+  }
+
+  // Shallow greenish water across the whole floor (pool theme): a single
+  // translucent, slightly-glossy plane just above the floor — ankle-deep and
+  // purely cosmetic (collision/movement ignore it). You see the tiled floor
+  // tinted green through it. depthWrite off so it blends over feet/floor cleanly.
+  let water = null;
+  if (pool) {
+    const waterTex = makeWaterTexture(); waterTex.repeat.set(cols * 0.5, rows * 0.5);
+    water = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldD),
+      new THREE.MeshStandardMaterial({
+        map: waterTex, color: 0x4fae90, transparent: true, opacity: 0.6,
+        roughness: 0.16, metalness: 0.35, depthWrite: false,
+      }));
+    water.rotation.x = -Math.PI / 2;
+    water.position.set(worldW / 2, 0.12, worldD / 2); // ~ankle height
+    water.renderOrder = 1; // after the opaque floor
+    group.add(water);
+  }
 
   // Solid props (bodies/desks/chairs) register a circular collider here so the
   // player + monsters can't walk through them. Filled by addDecorations().
@@ -247,7 +307,7 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
   const panelMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
   const panels = new THREE.InstancedMesh(panelGeo, panelMat, panelCells.length);
   const pDummy = new THREE.Object3D();
-  const litColor = new THREE.Color(0xfff4d6), deadColor = new THREE.Color(0x39392f);
+  const litColor = new THREE.Color(T.panelLit), deadColor = new THREE.Color(0x39392f);
   const litChance = dark ? 0.12 : 0.84; // dark stages: most panels are dead/off
   panelCells.forEach(([i, j], idx) => {
     const ctr = tileCenter(i, j);
@@ -312,7 +372,7 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false } = {}) {
 
   return {
     group, collide, groundHeightAt, losClear, randomFloorPoint, spawnPoints, exitPoint, setExitLocked, interactables, corpses,
-    solids: [floor, ceiling, walls],
+    solids: columns ? [floor, ceiling, walls, columns] : [floor, ceiling, walls],
     bounds: { minX: 0, maxX: worldW, minZ: 0, maxZ: worldD },
     ceilingY: WALL_H,
   };
@@ -395,5 +455,102 @@ function makeCeilingTexture() {
   }
   x.strokeStyle = 'rgba(58,54,38,0.55)'; x.lineWidth = 3; x.strokeRect(1.5, 1.5, s - 3, s - 3);
   x.strokeStyle = 'rgba(255,255,255,0.22)'; x.lineWidth = 1; x.strokeRect(3.2, 3.2, s - 6.4, s - 6.4);
+  return canvasTex(c);
+}
+
+// --- Poolrooms (Level 2) surface textures: cream/white square tiles, a dark-green
+//     wainscot band, cool drop-ceiling, and a soft mottled water surface. ---
+
+// Wall: ~0.5 m cream square tiles with grey grout + a dark-green tiled band along
+// the bottom (the signature poolrooms wainscot) and a thin accent stripe above it.
+// Maps once per wall tile (full height), so the band lines up at the floor.
+function makePoolWallTexture() {
+  const w = 160, h = 360;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  const cols = 4, rowsT = 9, tw = w / cols, th = h / rowsT; // ~0.5 m square tiles on a 2 m × 4.5 m face
+  const bandTop = h - th * 2;                                // dark-green wainscot = bottom 2 tile rows
+  for (let r = 0; r < rowsT; r++) for (let col = 0; col < cols; col++) {
+    const inBand = r * th >= bandTop - 0.5;
+    const base = inBand ? [44, 74, 58] : [226, 224, 210];
+    const v = (Math.random() - 0.5) * 14;
+    x.fillStyle = `rgb(${base[0] + v | 0},${base[1] + v | 0},${base[2] + v | 0})`;
+    x.fillRect(col * tw, r * th, tw, th);
+  }
+  x.fillStyle = '#3a5e4c'; x.fillRect(0, bandTop - th, w, 3);  // thin accent stripe above the band
+  x.strokeStyle = 'rgba(120,124,112,0.6)'; x.lineWidth = 2;    // grout grid
+  for (let col = 0; col <= cols; col++) { x.beginPath(); x.moveTo(col * tw, 0); x.lineTo(col * tw, h); x.stroke(); }
+  for (let r = 0; r <= rowsT; r++) { x.beginPath(); x.moveTo(0, r * th); x.lineTo(w, r * th); x.stroke(); }
+  for (let k = 0; k < 10; k++) {                               // faint damp stains (above the band)
+    const gx = Math.random() * w, gy = Math.random() * bandTop, r = 5 + Math.random() * 14;
+    const g = x.createRadialGradient(gx, gy, 0, gx, gy, r);
+    g.addColorStop(0, 'rgba(90,110,96,0.10)'); g.addColorStop(1, 'rgba(90,110,96,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(gx, gy, r, 0, Math.PI * 2); x.fill();
+  }
+  return canvasTex(c);
+}
+
+// Pool-bottom: pale blue-cream ~0.5 m tiles with grout, seen tinted green through
+// the shallow water. Maps once per 2 m floor tile.
+function makePoolFloorTexture() {
+  const s = 128, c = document.createElement('canvas'); c.width = c.height = s;
+  const x = c.getContext('2d');
+  const n = 4, t = s / n;
+  for (let r = 0; r < n; r++) for (let col = 0; col < n; col++) {
+    const v = (Math.random() - 0.5) * 16;
+    x.fillStyle = `rgb(${214 + v | 0},${224 + v | 0},${214 + v | 0})`;
+    x.fillRect(col * t, r * t, t, t);
+  }
+  x.strokeStyle = 'rgba(120,134,122,0.55)'; x.lineWidth = 2;
+  for (let k = 0; k <= n; k++) {
+    x.beginPath(); x.moveTo(k * t, 0); x.lineTo(k * t, s); x.stroke();
+    x.beginPath(); x.moveTo(0, k * t); x.lineTo(s, k * t); x.stroke();
+  }
+  for (let k = 0; k < 4; k++) {
+    const gx = Math.random() * s, gy = Math.random() * s, r = 12 + Math.random() * 18;
+    const g = x.createRadialGradient(gx, gy, 0, gx, gy, r);
+    g.addColorStop(0, 'rgba(70,120,98,0.12)'); g.addColorStop(1, 'rgba(70,120,98,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(gx, gy, r, 0, Math.PI * 2); x.fill();
+  }
+  return canvasTex(c);
+}
+
+// Cool white-grey drop-ceiling panel with a recessed groove border (the grid).
+function makePoolCeilingTexture() {
+  const s = 128, c = document.createElement('canvas'); c.width = c.height = s;
+  const x = c.getContext('2d');
+  x.fillStyle = '#dfe3dd'; x.fillRect(0, 0, s, s);
+  for (let k = 0; k < 4; k++) {
+    const gx = Math.random() * s, gy = Math.random() * s, r = 10 + Math.random() * 16;
+    const g = x.createRadialGradient(gx, gy, 0, gx, gy, r);
+    g.addColorStop(0, 'rgba(80,96,90,0.08)'); g.addColorStop(1, 'rgba(80,96,90,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(gx, gy, r, 0, Math.PI * 2); x.fill();
+  }
+  x.strokeStyle = 'rgba(70,80,74,0.5)'; x.lineWidth = 3; x.strokeRect(1.5, 1.5, s - 3, s - 3);
+  x.strokeStyle = 'rgba(255,255,255,0.3)'; x.lineWidth = 1; x.strokeRect(3.2, 3.2, s - 6.4, s - 6.4);
+  return canvasTex(c);
+}
+
+// Shallow-water surface: soft minty mottling with a few brighter caustic streaks,
+// tiled large. The water material tints + makes it translucent over this map.
+function makeWaterTexture() {
+  const s = 256, c = document.createElement('canvas'); c.width = c.height = s;
+  const x = c.getContext('2d');
+  x.fillStyle = '#bfe6d6'; x.fillRect(0, 0, s, s);
+  for (let k = 0; k < 26; k++) {
+    const gx = Math.random() * s, gy = Math.random() * s, r = 18 + Math.random() * 48;
+    const g = x.createRadialGradient(gx, gy, 0, gx, gy, r);
+    const dark = Math.random() < 0.5;
+    g.addColorStop(0, dark ? 'rgba(60,120,100,0.20)' : 'rgba(220,245,236,0.22)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(gx, gy, r, 0, Math.PI * 2); x.fill();
+  }
+  x.strokeStyle = 'rgba(235,250,244,0.22)'; x.lineWidth = 2; // bright reflection streaks
+  for (let k = 0; k < 5; k++) {
+    const yy = Math.random() * s;
+    x.beginPath(); x.moveTo(0, yy);
+    x.bezierCurveTo(s * 0.3, yy - 12, s * 0.6, yy + 12, s, yy + (Math.random() - 0.5) * 20);
+    x.stroke();
+  }
   return canvasTex(c);
 }

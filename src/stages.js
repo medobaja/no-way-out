@@ -7,7 +7,7 @@
 // (fuses + repair are also supported in objectives.js if you want to swap them in.)
 export const STAGES = [
   { name: 'Reception',     rooms: 6, monsters: 3, objective: 'keycard' },
-  { name: 'Flooded Halls', rooms: 7, monsters: 4, objective: 'switches', switches: 3 },
+  { name: 'Flooded Halls', rooms: 7, monsters: 4, objective: 'switches', switches: 3, theme: 'pool' },
   { name: 'The Dark Maze', rooms: 8, monsters: 5, objective: 'reach', dark: true },
   // Climax: survive SURVIVE_SECONDS (objectives.js) — the objective ramps the
   // swarm (cap 10->14, faster refills) so these are just the opening baseline.

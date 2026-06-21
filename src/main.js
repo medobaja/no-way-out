@@ -864,12 +864,18 @@ function loadStage(n) {
   // Swap the level: the boss stage is a dedicated open arena, the rest are mazes.
   scene.remove(level.group);
   disposeLevel(level);
-  level = def.boss ? createBossArena() : createLevel({ roomsX: def.rooms, roomsZ: def.rooms, dark: !!def.dark });
+  level = def.boss ? createBossArena() : createLevel({ roomsX: def.rooms, roomsZ: def.rooms, dark: !!def.dark, theme: def.theme });
   scene.add(level.group);
   if (def.boss) { // dramatic arena: dim + dark-red, but bright enough to read the boss
+    env.ambient.color.setHex(0xfff4d6); env.hemi.color.setHex(0xfff6da); env.hemi.groundColor.setHex(0x6b5e2e); // self-contained: undo any themed tint
     env.ambient.intensity = 0.45; env.hemi.intensity = 0.4;
     scene.fog.color.setHex(0x180a0a); scene.background.setHex(0x180a0a);
     scene.fog.near = 6; scene.fog.far = 42;
+  } else if (def.theme === 'pool') { // Poolrooms: cool, calm, eerie green — clearly not the yellow Level 0
+    env.ambient.intensity = 1.0; env.hemi.intensity = 0.85;
+    env.ambient.color.setHex(0xdcefe8); env.hemi.color.setHex(0xe6f6ff); env.hemi.groundColor.setHex(0x3a5a50);
+    scene.fog.color.setHex(0x86c2b4); scene.background.setHex(0x86c2b4); // pale green-teal haze
+    scene.fog.near = 6; scene.fog.far = 26;
   } else applyMood(env, !!def.dark);
 
   // Monsters: clear, re-point to the new level, set the stage's cap (none on the boss stage).
