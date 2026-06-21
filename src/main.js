@@ -704,7 +704,31 @@ function resumeGame() {
   screenState = null;
   screens.pause.classList.add('hidden');
   audio.init();
-  input.lockMouse();
+  game.active = true; // resume DIRECTLY so a controller (which can't grab pointer lock) can unpause
+  input.lockMouse();  // also re-grab the mouse for the keyboard player (a no-op without a fresh gesture)
+}
+
+// Pause to the overlay. Used by the controller Start button (and safe to call from
+// anywhere). The keyboard player still pauses the usual way (Esc unlocks the pointer).
+function pauseGame() {
+  if (screenState === 'pause') return;
+  game.active = false;
+  screenState = 'pause';
+  menuVignetteEl.classList.add('hidden');
+  screens.pause.classList.remove('hidden');
+  pauseSel = 0; renderPauseSel();
+  if (document.pointerLockElement) document.exitPointerLock(); // free the mouse for the menu
+}
+
+// Controller pause: the Options/Start button (index 9) toggles pause/resume during
+// actual play (not in menus or the win/boss cutscenes). Polled each frame.
+function pollPauseButton() {
+  if (!started || game.inMenu || game.gameOver || outroPhase || bossCut) return;
+  const pads = (navigator.getGamepads && navigator.getGamepads()) || [];
+  const p0 = pads[0]; if (!p0) return;
+  if (!padEdge(p0, 0, 9)) return; // Options / Start, fresh press
+  if (screenState === 'pause') resumeGame();
+  else if (screenState === null && game.active) pauseGame();
 }
 function returnToMenu() {
   started = false;
@@ -1198,6 +1222,7 @@ window.addEventListener('keydown', (e) => {
 });
 game.onFrame = (dt) => {
   pollMenuGamepad();
+  pollPauseButton(); // controller Start (button 9) pauses/resumes during play
   if (outroPhase) updateOutro(dt); // win cutscene/credits (runs after the frame is rendered)
   if (bossCut) updateBossIntro(dt); // boss reveal cutscene (drives the boss + cinematic camera)
 

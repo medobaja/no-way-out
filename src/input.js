@@ -14,17 +14,18 @@ const MOUSE_SENS = 0.0022;        // radians of turn per pixel of mouse movement
 const GAMEPAD_LOOK_SPEED = 2.8;   // radians/second at full right-stick tilt
 const TRIGGER_THRESHOLD = 0.4;    // how far a trigger must press to count
 
-// Standard gamepad button layout (Xbox-style "standard mapping").
+// Standard gamepad button layout (the "standard mapping" indices).
 const BTN = {
-  INTERACT: 0,  // A  — interact / revive (used in later steps)
-  JUMP:     1,  // B  — our extra jump feature (A stays free for interact)
-  RELOAD:   2,  // X  — reload the equipped weapon
+  JUMP:     0,  // Cross (✕) / A — jump (the bottom face button, our most-used action)
+  INTERACT: 1,  // Circle (○) / B — interact / revive
+  RELOAD:   2,  // Square (□) / X — reload the equipped weapon
   AIM:      6,  // LT — aim down sights (hold)
-  FLASH:    3,  // Y  — toggle flashlight
+  FLASH:    3,  // Triangle (△) / Y — toggle flashlight
   SWAP:     5,  // RB — swap weapon
   SHOOT:    7,  // RT — shoot / attack
   SPRINT:  10,  // L3 — click the left stick to run
   MEDKIT:  12,  // D-pad up — use medkit
+  // button 9 (Options/Start) = pause/resume — handled in main.js, not per-player input
 };
 
 export class Input {
