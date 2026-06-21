@@ -16,13 +16,13 @@ const TRIGGER_THRESHOLD = 0.4;    // how far a trigger must press to count
 
 // Standard gamepad button layout (the "standard mapping" indices).
 const BTN = {
-  JUMP:     0,  // Cross (✕) / A — jump (the bottom face button, our most-used action)
-  INTERACT: 1,  // Circle (○) / B — interact / revive
-  RELOAD:   2,  // Square (□) / X — reload the equipped weapon
-  AIM:      6,  // LT — aim down sights (hold)
-  FLASH:    3,  // Triangle (△) / Y — toggle flashlight
-  SWAP:     5,  // RB — swap weapon
-  SHOOT:    7,  // RT — shoot / attack
+  JUMP:     0,  // Cross (✕) — jump (the bottom face button, our most-used action)
+  INTERACT: 1,  // Circle (○) — interact / revive
+  RELOAD:   2,  // Square (□) — reload the equipped weapon
+  SWAP:     3,  // Triangle (△) — swap weapon
+  FLASH:    5,  // R1 — toggle flashlight
+  AIM:      6,  // L2 — aim down sights (hold)
+  SHOOT:    7,  // R2 — shoot / attack
   SPRINT:  10,  // L3 — click the left stick to run
   MEDKIT:  12,  // D-pad up — use medkit
   // button 9 (Options/Start) = pause/resume — handled in main.js, not per-player input

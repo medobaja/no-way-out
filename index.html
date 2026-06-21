@@ -243,8 +243,22 @@
         box-shadow: 0 0 40px rgba(0, 0, 0, 0.7);
       }
       .panel h2 { font: 800 30px 'Arial Black', Impact, system-ui; letter-spacing: 4px; color: #e0c068; margin-bottom: 18px; }
-      .panel .ctrls { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; text-align: left; font-size: 16px; line-height: 1.5; }
+      .panel .ctrls { display: grid; grid-template-columns: auto 1fr; gap: 9px 18px; text-align: left; font-size: 16px; line-height: 1.5; align-items: center; }
       .panel .ctrls b { color: #f0d889; white-space: nowrap; }
+      /* Gamepad buttons are the MAIN control shown (PlayStation layout). */
+      .panel .ctrls .btn {
+        display: inline-flex; align-items: center; justify-content: center;
+        min-width: 30px; height: 27px; padding: 0 10px; border-radius: 7px;
+        font: 800 14px system-ui; color: #ffe8a0; background: #2a2620;
+        border: 1px solid #5a4e2c; box-shadow: 0 1px 0 #000, inset 0 1px 0 rgba(255,255,255,0.08);
+      }
+      .panel .ctrls .btn.ps { width: 27px; padding: 0; font-size: 17px; font-weight: 700; } /* ✕ ○ △ □ */
+      .panel .ctrls .btn.cross { color: #88bcff; }    /* ✕ blue */
+      .panel .ctrls .btn.circle { color: #ff8090; }   /* ○ red */
+      .panel .ctrls .btn.triangle { color: #66e0a8; } /* △ green */
+      .panel .ctrls .btn.square { color: #ff9ad6; }   /* □ pink */
+      .panel .kbd-line { margin-top: 14px; font-size: 12.5px; line-height: 1.7; color: #8a7e54; }
+      .panel .kbd-line b { color: #b6a76e; }
       .panel .goal { margin-top: 18px; font-size: 16px; line-height: 1.6; color: #cfc18e; }
       .panel .back { margin-top: 22px; font-size: 14px; color: #a89a6c; letter-spacing: 1px; }
       .panel p { line-height: 1.7; font-size: 16px; color: #cfc18e; }
@@ -346,18 +360,20 @@
       <div class="panel">
         <h2>HOW TO PLAY</h2>
         <div class="ctrls">
-          <b>Move</b><span>WASD / left stick</span>
-          <b>Look</b><span>Mouse · Arrow keys / right stick</span>
-          <b>Run</b><span>Shift / L3</span>
-          <b>Shoot</b><span>Click / right trigger</span>
-          <b>Reload</b><span>R / Square (□)</span>
-          <b>Aim (zoom)</b><span>Right-click · hold C / left trigger</span>
-          <b>Flashlight</b><span>L / Triangle (△)</span>
-          <b>Swap weapon</b><span>Q / right bumper</span>
-          <b>Jump</b><span>Space / Cross (✕)</span>
-          <b>Interact / revive</b><span>Hold E / Circle (○)</span>
-          <b>Pause</b><span>Esc / Options</span>
+          <b>Move</b><span><span class="btn">Left stick</span></span>
+          <b>Look</b><span><span class="btn">Right stick</span></span>
+          <b>Shoot</b><span><span class="btn">R2</span></span>
+          <b>Aim (zoom)</b><span><span class="btn">L2</span></span>
+          <b>Jump</b><span><span class="btn ps cross">✕</span></span>
+          <b>Interact / revive</b><span><span class="btn ps circle">○</span></span>
+          <b>Reload</b><span><span class="btn ps square">□</span></span>
+          <b>Swap weapon</b><span><span class="btn ps triangle">△</span></span>
+          <b>Flashlight</b><span><span class="btn">R1</span></span>
+          <b>Run / sprint</b><span><span class="btn">L3</span></span>
+          <b>Medkit</b><span><span class="btn">D-pad ↑</span></span>
+          <b>Pause</b><span><span class="btn">Options</span></span>
         </div>
+        <div class="kbd-line"><b>Keyboard &amp; mouse (Player 1):</b> WASD move · mouse / arrows look · click shoot · right-click aim · Space jump · E interact · R reload · Q swap · L flashlight · Shift run · F medkit · Esc pause</div>
         <div class="goal">
           You're trapped in the Backrooms. Work together: clear each stage's objective
           (find the keycard, collect the fuses) to unlock the exit, fight off the monsters,
