@@ -79,21 +79,21 @@ function makeBeacon() {
   const g = new THREE.Group();
   const base = new THREE.Mesh(
     new THREE.CylinderGeometry(0.36, 0.42, 0.2, 12),
-    new THREE.MeshStandardMaterial({ color: 0x223344, roughness: 0.6 })
+    new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.6 })
   );
   base.position.y = 0.1; g.add(base);
-  // a tall additive "light column" so it reads from across the maze (and in the dark)
+  // a tall additive WHITE "light column" so it reads from across the maze (and in the dark)
   const column = new THREE.Mesh(
     new THREE.CylinderGeometry(0.13, 0.13, 3.0, 12, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0x46c8ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
   );
   column.position.y = 1.7; g.add(column);
   const core = new THREE.Mesh(
     new THREE.SphereGeometry(0.18, 14, 12),
-    new THREE.MeshStandardMaterial({ color: 0x80e0ff, emissive: 0x40c0ff, emissiveIntensity: 2.6 })
+    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 2.6 })
   );
   core.position.y = 0.55; g.add(core);
-  const light = new THREE.PointLight(0x46c8ff, 1.4, 7);
+  const light = new THREE.PointLight(0xffffff, 1.4, 7);
   light.position.y = 1.0; g.add(light);
   g.userData = { core };
   return g;
@@ -245,7 +245,7 @@ function reachObjective(def, ctx) {
       }
     },
     get complete() { return done; },
-    hintText() { return done ? DONE_HINT : 'Reach the glowing blue beacon'; },
+    hintText() { return done ? DONE_HINT : 'Reach the glowing white beacon'; },
     dispose() { scene.remove(beacon); },
   };
 }
