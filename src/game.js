@@ -76,6 +76,7 @@ export class Game {
         }
         this.world.monsters.update(dt, players);
         this.world.medkits.update(dt, players);
+        this.world.ammo?.update(dt, players);
         this.world.interactables?.update(dt, players, inputs);
         if (this.world.objective) {
           this.world.objective.update(dt, players, inputs);

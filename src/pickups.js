@@ -41,6 +41,129 @@ class Medkit {
   reset() { this._show(); this._respawn = 0; }
 }
 
+// ===================== AMMO =====================
+// Ammo crates restock a player's weapon RESERVES (see weapons.js addAmmo). Two
+// flavours share one class:
+//   • world boxes  — placed around each stage; RESPAWN after a delay so a stage
+//     can never strand you (used heavily on the survival climax + boss arena).
+//   • monster drops — spawned by a kill; one-shot (no respawn) and despawn after
+//     a lifetime so the floor doesn't fill with crates.
+const AMMO_RANGE = 1.7;       // pickup radius (metres)
+
+// Crate geometry + materials are SHARED by every ammo box (built once, reused) —
+// so spawning/expiring crates allocates nothing per-instance and there's nothing
+// to dispose. Drops just scale the whole group down a touch.
+const _crateGeo = new THREE.BoxGeometry(0.46, 0.28, 0.32);
+const _bandGeo  = new THREE.BoxGeometry(0.48, 0.09, 0.34);
+const _roundGeo = new THREE.CylinderGeometry(0.028, 0.028, 0.13, 8);
+const _oliveMat = new THREE.MeshStandardMaterial({ color: 0x5b5a2c, roughness: 0.7, metalness: 0.2 });
+const _brassMat = new THREE.MeshStandardMaterial({ color: 0xcaa12a, emissive: 0x4a3700, emissiveIntensity: 0.7, roughness: 0.4, metalness: 0.5 });
+
+class AmmoBox {
+  constructor(scene, position, opts = {}) {
+    this.scene = scene;
+    this.active = true;
+    this.amounts = opts.amounts || { pistol: 30, rifle: 90 }; // reserve rounds granted
+    this.respawn = opts.respawn ?? null;  // seconds to reappear after pickup (null = one-shot)
+    this.life = opts.life ?? null;        // seconds before an uncollected drop despawns (null = forever)
+    this.dead = false;                    // a finished one-shot/drop, for the manager to splice out
+    this._timer = 0;                      // respawn countdown
+    this._age = 0;                        // time alive (for the drop lifetime)
+    this._bob = Math.random() * Math.PI * 2;
+    const drop = this.life != null;       // drops are a touch smaller than world boxes
+
+    this.group = new THREE.Group();
+    const crate = new THREE.Mesh(_crateGeo, _oliveMat); crate.position.y = 0.18; this.group.add(crate);
+    const band = new THREE.Mesh(_bandGeo, _brassMat); band.position.y = 0.18; this.group.add(band);
+    for (const dx of [-0.1, 0, 0.1]) { // a few rounds standing in the top
+      const r = new THREE.Mesh(_roundGeo, _brassMat); r.position.set(dx, 0.36, 0); this.group.add(r);
+    }
+    if (drop) this.group.scale.setScalar(0.8); // drops are a touch smaller than world boxes
+    this.group.position.set(position.x, 0, position.z);
+    this._baseY = drop ? 0.06 : 0.1;
+    scene.add(this.group);
+  }
+
+  update(dt) {
+    if (this.active) {
+      this._bob += dt * 2.2;
+      this.group.position.y = this._baseY + Math.sin(this._bob) * 0.07; // bob
+      this.group.rotation.y += dt * 1.1;                                // slow spin
+      if (this.life != null) {
+        this._age += dt;
+        if (this._age >= this.life) { this.dead = true; this.group.visible = false; }      // despawn
+        else if (this._age >= this.life - 4) this.group.visible = Math.sin(this._age * 14) > -0.3; // blink out
+      }
+    } else if (this.respawn != null) {
+      this._timer -= dt;
+      if (this._timer <= 0) this._show();
+    }
+  }
+
+  collect() {
+    this.active = false;
+    this.group.visible = false;
+    if (this.respawn != null) this._timer = this.respawn; // world box: come back later
+    else this.dead = true;                                // drop: gone for good
+  }
+  _show() { this.active = true; this.group.visible = true; this._age = 0; }
+  reset() { this.dead = false; this._age = 0; this._timer = 0; if (this.respawn != null) this._show(); }
+}
+
+export class AmmoManager {
+  constructor(ctx) { this.ctx = ctx; this.boxes = []; } // ctx = { scene, audio }
+
+  // Place fixed world boxes (respawning).
+  spawn(positions, opts) {
+    for (const p of positions) this.boxes.push(new AmmoBox(this.ctx.scene, p, opts));
+  }
+
+  // A killed monster may drop ammo. `chance` (0..1) and `amounts` vary by monster
+  // type (set in main.js) so frequent crawlers drop less than the tougher kinds.
+  // Drops are one-shot and despawn after a while.
+  dropAt(position, chance, amounts) {
+    if (Math.random() > chance) return;
+    this.boxes.push(new AmmoBox(this.ctx.scene, position, { amounts, respawn: null, life: 22 }));
+  }
+
+  get activeCount() { return this.boxes.filter((b) => b.active).length; }
+  get total() { return this.boxes.length; }
+
+  // Restock world boxes; clear out leftover drops (called on stage restart).
+  reset() {
+    for (let i = this.boxes.length - 1; i >= 0; i--) {
+      const b = this.boxes[i];
+      if (b.respawn == null) { this.ctx.scene.remove(b.group); this.boxes.splice(i, 1); } // drop → remove
+      else b.reset();
+    }
+  }
+
+  // Remove every box (used when rebuilding the level for a new stage).
+  clear() {
+    for (const b of this.boxes) this.ctx.scene.remove(b.group);
+    this.boxes = [];
+  }
+
+  update(dt, players) {
+    for (let i = this.boxes.length - 1; i >= 0; i--) {
+      const b = this.boxes[i];
+      b.update(dt);
+      if (b.dead) { this.ctx.scene.remove(b.group); this.boxes.splice(i, 1); continue; } // expired drop
+      if (!b.active) continue;
+      for (const p of players) {
+        if (p.downed || !p.weapons.canTakeAmmo()) continue; // skip players already full
+        const d = Math.hypot(p.body.position.x - b.group.position.x, p.body.position.z - b.group.position.z);
+        if (d <= AMMO_RANGE) {
+          p.weapons.addAmmo(b.amounts);
+          b.collect();
+          this.ctx.audio?.ammo?.(); // ammo pickup sound
+          break;
+        }
+      }
+    }
+  }
+}
+
 export class MedkitManager {
   constructor(ctx) { this.ctx = ctx; this.medkits = []; } // ctx = { scene, audio }
 

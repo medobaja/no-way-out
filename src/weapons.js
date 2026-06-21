@@ -3,12 +3,21 @@
 // (a spark on walls, a blood burst on players/targets, plus a tracer).
 //
 // Every player carries the SAME two weapons: a pistol and a rifle, switched
-// with the bumper / Q. Ammo is always infinite.
+// with the bumper / Q. Ammo is LIMITED: each weapon has a magazine + a reserve.
+// You fire from the magazine, reload from the reserve, and must reload when the
+// mag runs dry. The reserve is refilled by ammo pickups + monster drops (it is
+// NOT infinite). See addAmmo()/resetAmmo() and pickups.js for the supply side.
 import * as THREE from 'three';
 
 export const WEAPONS = {
-  pistol: { name: 'Pistol', damage: 25, range: 60, pellets: 1, spread: 0.0,   cooldown: 0.30 },
-  rifle:  { name: 'Rifle',  damage: 18, range: 80, pellets: 1, spread: 0.006, cooldown: 0.11 },
+  // magSize    — rounds the magazine holds (pistol 20, rifle 80)
+  // startReserve — reserve rounds you spawn / start each stage with
+  // maxReserve — cap the reserve can be topped up to via pickups
+  // reloadTime — seconds a reload takes (can't fire mid-reload)
+  pistol: { name: 'Pistol', damage: 25, range: 60, pellets: 1, spread: 0.0,   cooldown: 0.30,
+            magSize: 20, startReserve: 60,  maxReserve: 160, reloadTime: 1.1 },
+  rifle:  { name: 'Rifle',  damage: 18, range: 80, pellets: 1, spread: 0.006, cooldown: 0.11,
+            magSize: 80, startReserve: 160, maxReserve: 400, reloadTime: 1.6 },
 };
 const HEADSHOT_MULT = 2; // a shot in a target's head zone does double damage
 const TRACER_UP = new THREE.Vector3(0, 1, 0); // for orienting the laser-bolt cylinder
@@ -142,6 +151,14 @@ export class WeaponController {
     this.index = si >= 0 ? si : 0; // which weapon in the loadout starts equipped
     this.cooldown = 0;         // seconds until we can fire again
     this._swapPrev = false;
+    this._reloadPrev = false;
+
+    // --- Limited ammo: per-weapon { mag, reserve }, plus a reload-in-progress. ---
+    this.ammo = {};            // filled by resetAmmo()
+    this.reloading = false;    // true while a reload is in progress (can't fire)
+    this.reloadTimer = 0;      // seconds left on the current reload
+    this._reloadKey = null;    // which weapon is being reloaded (so a swap can cancel it)
+    this.resetAmmo();          // start mags full, reserves at each weapon's startReserve
 
     this._origin = new THREE.Vector3();
     this._dir = new THREE.Vector3();
@@ -158,19 +175,100 @@ export class WeaponController {
     if (owner.downed) return; // can't shoot while downed
     this.cooldown = Math.max(0, this.cooldown - dt);
 
-    // Swap to the next weapon on a fresh bumper/Q press.
+    // Swap to the next weapon on a fresh bumper/Q press (cancels any reload).
     if (input.swap && !this._swapPrev) {
       this.index = (this.index + 1) % this.loadout.length;
+      this._cancelReload();
       combat.audio?.swap();
     }
     this._swapPrev = input.swap;
 
-    const w = this.current;
-    if (input.shoot && this.cooldown <= 0) {
-      this._shoot(w, owner, combat);
-      this.cooldown = w.cooldown;
-      combat.audio?.shoot(this.currentKey);
+    // Advance an in-progress reload; finish it when the timer runs out.
+    if (this.reloading) {
+      this.reloadTimer -= dt;
+      if (this.reloadTimer <= 0) this._finishReload();
     }
+
+    // Manual reload on a fresh press (R / X button).
+    const reloadPressed = input.reload && !this._reloadPrev;
+    this._reloadPrev = !!input.reload;
+    if (reloadPressed) this._startReload(combat);
+
+    const key = this.currentKey;
+    const w = this.current;
+    const a = this.ammo[key];
+    if (input.shoot && this.cooldown <= 0 && !this.reloading) {
+      if (a.mag > 0) {
+        this._shoot(w, owner, combat);
+        a.mag--;
+        this.cooldown = w.cooldown;
+        combat.audio?.shoot(key);
+        if (a.mag === 0) this._startReload(combat); // auto-reload the instant the mag runs dry
+      } else if (a.reserve > 0) {
+        this._startReload(combat);                  // pulled the trigger on an empty mag → reload
+      } else {
+        combat.audio?.dryFire?.();                  // truly out of ammo — click; go find some
+        this.cooldown = 0.25;                       // throttle the click so it doesn't machine-gun
+      }
+    }
+  }
+
+  // --- Reload: move rounds from the reserve into the magazine over reloadTime. ---
+  _startReload(combat) {
+    if (this.reloading) return;
+    const key = this.currentKey, w = this.current, a = this.ammo[key];
+    if (a.reserve <= 0 || a.mag >= w.magSize) return; // nothing to load / already full
+    this.reloading = true;
+    this.reloadTimer = w.reloadTime;
+    this._reloadKey = key;
+    combat.audio?.reload?.();
+  }
+  _finishReload() {
+    this.reloading = false;
+    const key = this._reloadKey; this._reloadKey = null;
+    const a = this.ammo[key], w = WEAPONS[key];
+    if (!a || !w) return;
+    const take = Math.min(w.magSize - a.mag, a.reserve);
+    a.mag += take; a.reserve -= take;
+  }
+  _cancelReload() { this.reloading = false; this.reloadTimer = 0; this._reloadKey = null; }
+
+  // --- Ammo state (read by the HUD) ---
+  get magCount() { return this.ammo[this.currentKey].mag; }
+  get reserveCount() { return this.ammo[this.currentKey].reserve; }
+  get isReloading() { return this.reloading; }
+
+  // Refill every weapon: mags full, reserves back to their starting amount.
+  // Called on spawn + at the start of each stage (Player.reset()).
+  resetAmmo() {
+    this.ammo = {};
+    for (const key of this.loadout) {
+      const w = WEAPONS[key];
+      this.ammo[key] = { mag: w.magSize, reserve: w.startReserve };
+    }
+    this._cancelReload();
+  }
+
+  // Is there any room in ANY weapon's reserve? (so a full player skips a pickup.)
+  canTakeAmmo() {
+    for (const key of this.loadout) {
+      if (this.ammo[key].reserve < WEAPONS[key].maxReserve) return true;
+    }
+    return false;
+  }
+
+  // Add reserve rounds from a pickup/drop. amounts = { pistol, rifle } (rounds),
+  // each capped at that weapon's maxReserve. Returns true if anything was added.
+  addAmmo(amounts) {
+    let added = false;
+    for (const key of this.loadout) {
+      const give = amounts[key] || 0;
+      if (give <= 0) continue;
+      const w = WEAPONS[key], a = this.ammo[key];
+      const next = Math.min(w.maxReserve, a.reserve + give);
+      if (next > a.reserve) { a.reserve = next; added = true; }
+    }
+    return added;
   }
 
   _shoot(w, owner, combat) {

@@ -189,7 +189,7 @@ export class Stalker {
     this.ctx = ctx;
     this.kind = 'stalker';
     this.dead = false;
-    this.health = 160; this.maxHealth = 160; // tanky relentless hunter (killable by two-at-once with unlimited ammo)
+    this.health = 160; this.maxHealth = 160; // tanky relentless hunter (~9 rifle rounds to drop)
     this.attackTimer = 0.5 + Math.random() * 0.3; // windup before the first hit
     this._flash = 0;
     this._knockVel = { x: 0, z: 0 };

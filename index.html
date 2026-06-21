@@ -143,7 +143,9 @@
       .hud-hp .hud-bar { width: 200px; height: 15px; border-radius: 7px; }
       .hud-weap { position: absolute; right: 14px; bottom: 12px; text-align: right; }
       .hud-weap .wn { font: 700 20px system-ui; color: #ece0b6; text-shadow: 0 0 8px rgba(0,0,0,0.85); }
-      .hud-weap .ammo { font: 600 12px system-ui; color: #9a8e64; letter-spacing: 0.5px; }
+      .hud-weap .ammo { font: 800 18px system-ui; color: #ece0b6; letter-spacing: 0.5px; text-shadow: 0 0 8px rgba(0,0,0,0.85); }
+      .hud-weap .ammo.empty { color: #ff4a4a; }
+      .hud-weap .ammo.reloading { color: #e0a92e; font-size: 14px; }
       .hud-wp { position: absolute; transform: translate(-50%,-50%); text-align: center; }
       .hud-wp .lbl { font: 700 13px system-ui; color: #b6ffc8; text-shadow: 0 0 6px rgba(0,0,0,0.95); white-space: nowrap; }
       .hud-wp .dia { width: 13px; height: 13px; margin: 3px auto 0; background: #38e06a; transform: rotate(45deg); box-shadow: 0 0 10px rgba(56,224,106,0.85); }
@@ -155,6 +157,7 @@
       .hud.small .hud-obj { font-size: 12px; padding: 4px 10px; top: 8px; }
       .hud.small .hud-hp .hud-bar { width: 140px; height: 12px; }
       .hud.small .hud-weap .wn { font-size: 15px; }
+      .hud.small .hud-weap .ammo { font-size: 14px; }
       .hud.small .hud-bl { left: 8px; bottom: 8px; }
       .hud.small .hud-map { top: 7px; right: 7px; }
 
@@ -341,7 +344,8 @@
           <b>Move</b><span>WASD / left stick</span>
           <b>Look</b><span>Mouse · Arrow keys / right stick</span>
           <b>Run</b><span>Shift / L3</span>
-          <b>Shoot</b><span>Click or R / right trigger</span>
+          <b>Shoot</b><span>Click / right trigger</span>
+          <b>Reload</b><span>R / X button</span>
           <b>Aim (zoom)</b><span>Right-click · hold C / left trigger</span>
           <b>Flashlight</b><span>L / Y button</span>
           <b>Swap weapon</b><span>Q / right bumper</span>

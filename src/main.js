@@ -13,7 +13,7 @@ import { SplitScreen } from './splitscreen.js';
 import { Game } from './game.js';
 import { Effects } from './weapons.js';
 import { MonsterManager } from './monsters.js';
-import { MedkitManager } from './pickups.js';
+import { MedkitManager, AmmoManager } from './pickups.js';
 import { Audio } from './audio.js';
 import { DemoController } from './demo.js';
 import { STAGES } from './stages.js';
@@ -69,13 +69,47 @@ window.addEventListener('keydown', unlockAudio);
 window.addEventListener('pointerdown', unlockAudio);
 const hittables = [...level.solids];                 // walls/floor/ceiling block shots
 const effects = new Effects(scene);
-const monsters = new MonsterManager({ scene, level, hittables, effects, audio, onDamage: registerDamage });
+const ammo = new AmmoManager({ scene, audio });      // restock crates + monster drops
+const monsters = new MonsterManager({ scene, level, hittables, effects, audio, onDamage: registerDamage, onKill: dropAmmoFor });
 monsters.maxActive = STAGES[0].monsters;
 const medkits = new MedkitManager({ scene, audio });
 medkits.spawn([level.randomFloorPoint(), level.randomFloorPoint(), level.randomFloorPoint()]);
+spawnStageAmmo(STAGES[0]);
 const interactables = new Interactables(audio);
 interactables.set(level.interactables);
-game.world = { effects, monsters, medkits, interactables, combat: { raycaster: new THREE.Raycaster(), hittables, effects, audio, onHit: registerDamage } };
+game.world = { effects, monsters, medkits, ammo, interactables, combat: { raycaster: new THREE.Raycaster(), hittables, effects, audio, onHit: registerDamage } };
+
+// A killed monster may drop an ammo crate. Tougher/rarer kinds drop more often
+// and a bit more (frequent crawlers drop least), so supply scales with the fight
+// — you're never starved during the Level-4 swarm. The boss never drops (it's
+// excluded in monsters.js; the boss arena is stocked with respawning crates).
+const AMMO_DROP = {
+  crawler: { chance: 0.40, amounts: { pistol: 8,  rifle: 26 } },
+  wanderer:{ chance: 0.62, amounts: { pistol: 12, rifle: 40 } },
+  stalker: { chance: 0.70, amounts: { pistol: 14, rifle: 46 } },
+  mimic:   { chance: 0.70, amounts: { pistol: 14, rifle: 46 } },
+  corpse:  { chance: 0.70, amounts: { pistol: 14, rifle: 46 } },
+};
+function dropAmmoFor(m) {
+  const d = AMMO_DROP[m.kind] || AMMO_DROP.wanderer;
+  ammo.dropAt({ x: m.group.position.x, z: m.group.position.z }, d.chance, d.amounts);
+}
+
+// Lay out a stage's RESPAWNING ammo crates. The boss arena has NO kill-drops, so
+// it stays well-stocked (6 crates, fast respawn) — a sloppy solo aim can always
+// top up. The survival climax has kill-drops backing it up, so it leans a touch
+// leaner (5 crates) to feel more resource-tense while staying impossible to
+// strand. Ordinary maze stages get a light scattering on top of kill-drops.
+function spawnStageAmmo(def) {
+  ammo.clear();
+  let count, respawn;
+  if (def.boss) { count = 6; respawn = 11; }
+  else if (def.objective === 'survive') { count = 5; respawn = 13; }
+  else { count = 4; respawn = 16; }
+  const pts = [];
+  for (let i = 0; i < count; i++) pts.push(level.randomFloorPoint());
+  ammo.spawn(pts, { amounts: { pistol: 30, rifle: 90 }, respawn });
+}
 game.exitPoint = level.exitPoint;
 
 // --- Character-select options (what each player can pick in the lobby) ---
@@ -262,9 +296,9 @@ function buildHuds(views, H) {
     hp.innerHTML = '<span class="lbl">HP</span><div class="hud-bar"><i></i></div>';
     bl.appendChild(mates); bl.appendChild(hp); root.appendChild(bl);
 
-    // Bottom-right: weapon + ammo
+    // Bottom-right: weapon + ammo (mag / reserve, or RELOADING)
     const weap = document.createElement('div'); weap.className = 'hud-weap';
-    weap.innerHTML = '<div class="wn"></div><div class="ammo">&#8734; unlimited</div>';
+    weap.innerHTML = '<div class="wn"></div><div class="ammo"></div>';
     root.appendChild(weap);
 
     // Exit waypoint marker (shown only once the exit is unlocked)
@@ -279,7 +313,8 @@ function buildHuds(views, H) {
     return {
       root, w: v.w, h: v.h, mapSize,
       obj, map, mctx, mates, hpFill: hp.querySelector('i'),
-      weapName: weap.querySelector('.wn'), wp, wpLbl: wp.querySelector('.lbl'), dmg,
+      weapName: weap.querySelector('.wn'), ammo: weap.querySelector('.ammo'),
+      wp, wpLbl: wp.querySelector('.lbl'), dmg,
       mateRows: [], // rebuilt lazily to match the other players
     };
   });
@@ -322,6 +357,16 @@ function updateHuds(dt) {
 
     updateMateRows(hud, players, i);
     hud.weapName.textContent = p.weapons.current.name;
+    // Ammo: "mag / reserve", or RELOADING; red when fully empty. Only touch the
+    // DOM when the value actually changes (avoids a per-frame write × up to 3 views).
+    const wc = p.weapons;
+    const ammoStr = wc.isReloading ? 'RELOADING…' : (wc.magCount + ' / ' + wc.reserveCount);
+    if (ammoStr !== hud._ammoStr) {
+      hud._ammoStr = ammoStr;
+      hud.ammo.textContent = ammoStr;
+      hud.ammo.className = wc.isReloading ? 'ammo reloading'
+        : ('ammo' + (wc.magCount === 0 && wc.reserveCount === 0 ? ' empty' : ''));
+    }
     drawMinimap(hud, players, i, ex, unlocked);
 
     // Exit waypoint — only once the objective is solved.
@@ -866,9 +911,10 @@ function loadStage(n) {
     hittables.push(hit);
   }
 
-  // Medkits + the stage objective / boss.
+  // Medkits + ammo crates + the stage objective / boss.
   medkits.clear();
   medkits.spawn([level.randomFloorPoint(), level.randomFloorPoint(), level.randomFloorPoint()]);
+  spawnStageAmmo(def);
   if (def.boss) setupBoss(); else setupObjective(def);
 
   showStageBanner(n + 1, def.name);
@@ -1095,6 +1141,7 @@ game.onFrame = (dt) => {
   txt += `DEMO MOTION: ${game.demoEnabled ? 'on' : 'off'}  [M to toggle]\n`;
   txt += `MONSTERS: ${game.world.monsters.count} (max ${game.world.monsters.maxActive})\n`;
   txt += `MEDKITS: ${game.world.medkits.activeCount}/${game.world.medkits.total} active\n`;
+  txt += `AMMO CRATES: ${game.world.ammo.activeCount}/${game.world.ammo.total} active\n`;
   txt += `${game.gameOver ? 'GAME OVER\n' : ''}`;
   txt += `\nPLAYERS: ${game.players.length}${started ? '' : '  (choose to start)'}\n`;
   game.players.forEach((pl, i) => {
@@ -1103,7 +1150,8 @@ game.onFrame = (dt) => {
       ? (input.hasPad(0) ? 'pad0+kbd' : 'keyboard')
       : (input.hasPad(i) ? `pad${i}` : (isDemo ? 'demo bot' : 'idle'));
     const dn = pl.downed ? ` DOWNED ${Math.round(pl.reviveProgress * 100)}%` : '';
-    txt += `  P${i + 1} [${src}] ${pl.weapons.current.name} hp:${pl.health}${dn}\n`;
+    const w = pl.weapons;
+    txt += `  P${i + 1} [${src}] ${w.current.name} ${w.magCount}/${w.reserveCount} hp:${pl.health}${dn}\n`;
   });
   debugEl.textContent = txt.trimEnd();
 };

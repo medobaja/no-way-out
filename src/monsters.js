@@ -353,9 +353,13 @@ export class MonsterManager {
   }
 
   update(dt, players) {
-    // Drop the dead.
+    // Drop the dead — and let a kill roll for an ammo drop (never the boss).
     for (let i = this.monsters.length - 1; i >= 0; i--) {
-      if (this.monsters[i].dead) this.monsters.splice(i, 1);
+      const m = this.monsters[i];
+      if (m.dead) {
+        if (m.kind !== 'boss') this.ctx.onKill?.(m);
+        this.monsters.splice(i, 1);
+      }
     }
     // Keep the room populated up to the cap (timed spawns).
     this.spawnTimer -= dt;

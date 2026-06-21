@@ -6,7 +6,7 @@
 //   {
 //     move:   { x, y }   // x = strafe (+right), y = forward (+forward), each -1..1
 //     look:   { x, y }   // how much to turn this frame, already in radians
-//     sprint, jump, shoot, interact, swap, medkit   // button booleans
+//     sprint, jump, shoot, reload, interact, swap, medkit   // button booleans
 //   }
 
 const DEADZONE = 0.18;            // ignore tiny stick drift near centre
@@ -18,6 +18,7 @@ const TRIGGER_THRESHOLD = 0.4;    // how far a trigger must press to count
 const BTN = {
   INTERACT: 0,  // A  — interact / revive (used in later steps)
   JUMP:     1,  // B  — our extra jump feature (A stays free for interact)
+  RELOAD:   2,  // X  — reload the equipped weapon
   AIM:      6,  // LT — aim down sights (hold)
   FLASH:    3,  // Y  — toggle flashlight
   SWAP:     5,  // RB — swap weapon
@@ -37,7 +38,7 @@ export class Input {
     this.keys = {
       forward: false, back: false, left: false, right: false,
       lookUp: false, lookDown: false, lookLeft: false, lookRight: false,
-      jump: false, sprint: false, fire: false, interact: false, swap: false, medkit: false, aim: false, flashlight: false,
+      jump: false, sprint: false, reload: false, interact: false, swap: false, medkit: false, aim: false, flashlight: false,
     };
     window.addEventListener('keydown', (e) => this._setKey(e.code, true));
     window.addEventListener('keyup',   (e) => this._setKey(e.code, false));
@@ -84,7 +85,7 @@ export class Input {
       case 'ArrowRight': this.keys.lookRight = pressed; break;
       case 'Space':                   this.keys.jump     = pressed; break;
       case 'ShiftLeft': case 'ShiftRight': this.keys.sprint = pressed; break;
-      case 'KeyR':                    this.keys.fire     = pressed; break;
+      case 'KeyR':                    this.keys.reload   = pressed; break;
       case 'KeyE':                    this.keys.interact = pressed; break;
       case 'KeyQ':                    this.keys.swap     = pressed; break;
       case 'KeyF':                    this.keys.medkit   = pressed; break;
@@ -113,7 +114,7 @@ export class Input {
   getPlayerInput(playerIndex) {
     const out = {
       move: { x: 0, y: 0 }, look: { x: 0, y: 0 },
-      sprint: false, jump: false, shoot: false, interact: false, swap: false, medkit: false, aim: false,
+      sprint: false, jump: false, shoot: false, reload: false, interact: false, swap: false, medkit: false, aim: false,
     };
 
     // Gamepad in this player's slot (slot 0 -> P1, slot 1 -> P2, ...).
@@ -126,6 +127,7 @@ export class Input {
       out.sprint   = this._btn(pad, BTN.SPRINT);
       out.jump     = this._btn(pad, BTN.JUMP);
       out.shoot    = this._btn(pad, BTN.SHOOT);
+      out.reload   = this._btn(pad, BTN.RELOAD);
       out.interact = this._btn(pad, BTN.INTERACT);
       out.swap     = this._btn(pad, BTN.SWAP);
       out.medkit   = this._btn(pad, BTN.MEDKIT);
@@ -148,7 +150,8 @@ export class Input {
       out.look.y += ((k.lookDown ? 1 : 0) - (k.lookUp ? 1 : 0)) * KEY_LOOK * this._dt;
       out.sprint   = out.sprint   || k.sprint;
       out.jump     = out.jump     || k.jump;
-      out.shoot    = out.shoot    || this.mouseDown || k.fire;
+      out.shoot    = out.shoot    || this.mouseDown;
+      out.reload   = out.reload   || k.reload;
       out.interact = out.interact || k.interact;
       out.swap     = out.swap     || k.swap;
       out.medkit   = out.medkit   || k.medkit;

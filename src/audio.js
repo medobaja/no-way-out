@@ -186,6 +186,27 @@ export class Audio {
     this._tone({ freq: 920, dur: 0.05, type: 'square', gain: 0.11, delay: 0.06 });
   }
 
+  // Reloading the mag: the reload clip (cap 2 so rapid reloads across players
+  // don't stack), with a synth mag-click fallback.
+  reload() {
+    if (this.clips.reload) { this.play('reload', { gain: 0.5, cap: 2 }); return; }
+    this._noiseBurst({ dur: 0.06, type: 'bandpass', freq: 900, q: 1.2, gain: 0.16 });
+    this._tone({ freq: 520, dur: 0.05, type: 'square', gain: 0.12, delay: 0.18 });
+    this._tone({ freq: 760, dur: 0.05, type: 'square', gain: 0.12, delay: 0.30 });
+  }
+
+  // Picked up ammo — a brighter metallic two-tone, distinct from the heal blip.
+  ammo() {
+    this._tone({ freq: 760, slideTo: 1040, dur: 0.10, type: 'square', gain: 0.18 });
+    this._noiseBurst({ dur: 0.05, type: 'bandpass', freq: 1300, q: 1.5, gain: 0.12, delay: 0.05 });
+  }
+
+  // Out of ammo — a hollow dry-fire click (no gunshot).
+  dryFire() {
+    this._noiseBurst({ dur: 0.035, type: 'highpass', freq: 2600, gain: 0.10 });
+    this._tone({ freq: 240, slideTo: 150, dur: 0.04, type: 'square', gain: 0.07 });
+  }
+
   growl() {
     // Audible on laptop/TV speakers: a rasp around 320 Hz plus a sawtooth body
     // ~130 Hz and a square overtone — menacing but actually hearable.

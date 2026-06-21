@@ -208,6 +208,7 @@ export class Player {
     this.downed = false;
     this.reviveProgress = 0;
     this.health = this.maxHealth;
+    this.weapons.resetAmmo(); // fresh mags + reserves each stage (so you never enter dry)
     this.hurtFlash = 0;
     this._shake = 0;
     this._knockVel.x = 0; this._knockVel.z = 0;
