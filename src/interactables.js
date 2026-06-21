@@ -326,4 +326,15 @@ export const PAINTINGS = [
   { title: 'The Watcher',      creepy: true, w: 0.85, h: 1.1,  paint: paintWatcher },
   { title: 'Do You Trust Me?', creepy: true, w: 0.95, h: 0.95, paint: paintSmile },
   { title: 'The Doorway',      creepy: true, w: 0.8,  h: 1.1,  paint: paintShadowFigure },
+  // Personal / funny photos (real images in public/art/). Each frame's w:h is set
+  // to the image's pixel aspect (height normalized to 1.1) so nothing stretches.
+  { title: 'At the Mall',   creepy: false, w: 0.83, h: 1.1, url: '/art/friend_mall.jpg' },    // 960x1280
+  { title: 'In Blue',       creepy: false, w: 0.83, h: 1.1, url: '/art/friend_blue.jpg' },    // 960x1280
+  { title: 'The Mugshot',   creepy: true,  w: 0.35, h: 1.1, url: '/art/friend_mugshot.jpg' }, // 384x1191 (tall)
+  { title: 'Malik',         creepy: false, w: 0.93, h: 1.1, url: '/art/malik.jpg' },          // 276x326
+  { title: 'Al-Zubair',     creepy: false, w: 1.05, h: 1.1, url: '/art/alzubair.jpg' },       // 228x240
+  { title: 'Subject 4034',  creepy: true,  w: 0.67, h: 1.1, url: '/art/friend_4034.jpg' },    // 210x346
+  { title: 'In Yellow',     creepy: false, w: 0.59, h: 1.1, url: '/art/friend_yellow.jpg' },  // 197x368
+  { title: 'Shrek',         creepy: false, w: 1.12, h: 1.1, url: '/art/shrek.jpg' },          // 663x650
+  { title: 'Mona, Smoking', creepy: true,  w: 0.74, h: 1.1, url: '/art/mona_smoking.jpg' },   // 670x1000
 ];
