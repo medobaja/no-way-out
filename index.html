@@ -109,6 +109,19 @@
       .cr-dev strong { font-size: 26px; letter-spacing: 2px; color: #ffd24d; }
       .cr-hint { color: #717784; font-size: 13px; letter-spacing: 2px; }
 
+      /* ===== Boss intro cutscene overlay ===== */
+      #bossintro { position: fixed; inset: 0; z-index: 9; pointer-events: none; opacity: 0; }
+      #bossintro .bi-vign { position: absolute; inset: 0;
+        background: radial-gradient(ellipse 70% 75% at 50% 42%, rgba(0,0,0,0) 38%, rgba(0,0,0,0.86) 100%); }
+      #bossintro .bi-name { position: absolute; left: 0; right: 0; bottom: 10%; text-align: center;
+        font: 900 clamp(22px, 4.2vw, 60px) 'Arial Black', Impact, system-ui, sans-serif; letter-spacing: 6px;
+        color: #ffcaa0; text-shadow: 0 0 22px rgba(255,70,0,0.65), 0 2px 8px #000; }
+      #bossintro .bi-line { position: absolute; left: 0; right: 0; top: 30%; text-align: center; padding: 0 6%;
+        font: 900 clamp(30px, 6.5vw, 86px) 'Arial Black', Impact, system-ui, sans-serif; letter-spacing: 4px;
+        color: #fff; text-shadow: 0 0 30px rgba(255,40,0,0.7), 0 0 70px rgba(255,0,0,0.4), 0 3px 10px #000;
+        opacity: 0; transform: scale(1.25); transition: opacity 0.5s ease, transform 0.6s ease; }
+      #bossintro .bi-line.show { opacity: 1; transform: scale(1); }
+
       /* ===== Per-view HUD (health, minimap, objective, waypoint, weapon) ===== */
       #huds { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
       .hud { position: absolute; overflow: hidden; font-family: system-ui, sans-serif; }
@@ -428,6 +441,13 @@
           <div class="cr-hint">Press any key to return to the title</div>
         </div>
       </div>
+    </div>
+
+    <!-- Boss intro cutscene (camera reveal + the boss's spoken line) -->
+    <div id="bossintro" class="hidden">
+      <div class="bi-vign"></div>
+      <div class="bi-line"></div>
+      <div class="bi-name"></div>
     </div>
 
     <script type="module" src="/src/main.js"></script>

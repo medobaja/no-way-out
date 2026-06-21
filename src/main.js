@@ -713,6 +713,7 @@ function returnToMenu() {
   audio.stopEnding(); // kill the win-ending song so it never bleeds into the menu
   monsters.reset(); // free any live monsters / boss immediately
   bossEntity = null;
+  bossCut = null; bossIntroEl.classList.add('hidden'); // clear any boss intro cutscene
   bossBarEl.classList.add('hidden');
   audio.menuMusic(); // back to the title loop
   gameOverEl.classList.add('hidden');
@@ -741,9 +742,9 @@ screens.credits.addEventListener('click', () => showMenuScreen('menu'));
 // Pointer lock drives active/paused during play; Esc unlocks → pause.
 document.addEventListener('pointerlockchange', () => {
   const locked = (document.pointerLockElement === renderer.domElement);
-  // During the win ending the pointer is unlocked on purpose — never pop the pause
-  // menu (or anything) over the cutscene/credits.
-  if (game.inMenu || game.gameOver || outroPhase) { game.active = false; return; }
+  // During the win ending or the boss-intro cutscene, never pop the pause menu (or
+  // anything) over the cinematic.
+  if (game.inMenu || game.gameOver || outroPhase || bossCut) { game.active = false; return; }
   if (locked) {
     game.active = true;
     screens.pause.classList.add('hidden');
@@ -930,35 +931,110 @@ const bossBarEl  = document.getElementById('bossbar');
 const bossNameEl = bossBarEl.querySelector('.bb-name');
 const bossFillEl = bossBarEl.querySelector('.bb-fill');
 let bossEntity = null;
+let bossCut = null; // boss intro cutscene phase: null | 'reveal' | 'speak'
 
 function setupBoss() {
   if (objective) { objective.dispose(); objective = null; }
   game.world.objective = null;       // the boss IS the objective
   game.exitUnlocked = false; game.exitPoint = null;
-  const hp = 2400 * Math.max(1, game.players.length); // scale to the team size so the fight lasts
+  const hp = 3200 * Math.max(1, game.players.length); // bigger, tankier boss; scales to team size
   bossEntity = new Boss(
-    { scene, level, hittables, effects, audio, onDamage: registerDamage, onDefeated: onBossDefeated },
+    {
+      scene, level, hittables, effects, audio,
+      onDamage: registerDamage, onDefeated: onBossDefeated,
+      // The boss summons fast adds; cap the total (boss + up to 4 adds) so it stays
+      // smooth on split-screen AND fair — adds also drop ammo when you kill them.
+      onSummon: (x, z) => { if (monsters.monsters.length < 5) monsters.forceSpawn('crawler', { x, z }); },
+    },
     level.bossSpawn, hp
   );
-  monsters.monsters.push(bossEntity); // updated by the MonsterManager loop
-  audio.bossIntro(); audio.sting?.(); // "tung tung" reveal + sting; the boss starts the music after its intro
+  monsters.monsters.push(bossEntity); // updated by the MonsterManager loop once the fight starts
   bossNameEl.textContent = bossEntity.name;
-  bossBarEl.classList.remove('hidden');
+  startBossIntro(); // dramatic reveal → the boss speaks → fight begins + music loops
 }
 
 function onBossDefeated() {
   bossEntity = null;
   bossBarEl.classList.add('hidden');
   audio.stopBossMusic();
+  monsters.reset(); // clear any summoned adds so the win shot is a clean arena
   startOutro(); // beating the boss wins the game
 }
 
 function updateBossBar() {
-  if (bossEntity && !bossEntity.dead) {
+  if (bossEntity && !bossEntity.dead && !bossCut) {
     bossFillEl.style.width = (Math.max(0, bossEntity.health) / bossEntity.maxHealth * 100) + '%';
     bossBarEl.classList.remove('hidden');
   } else {
     bossBarEl.classList.add('hidden');
+  }
+}
+
+// ===== Boss intro cutscene: a dramatic camera reveal of the boss while boss_intro
+//       plays, THEN he speaks a line in big text, THEN the fight starts + the boss
+//       music loops. The sim is frozen and input is locked throughout; we drive the
+//       boss's looming animation + a cinematic camera by hand. =====
+const bossIntroEl = document.getElementById('bossintro');
+const biNameEl = bossIntroEl.querySelector('.bi-name');
+const biLineEl = bossIntroEl.querySelector('.bi-line');
+const BOSS_REVEAL = 5.5, BOSS_SPEAK = 3.0; // seconds
+const BOSS_LINES = ['YOU WILL DIE HERE.', 'THERE IS NO MORE ESCAPE.', 'THIS IS WHERE YOU ROT.'];
+let bossCutT = 0, bossCutLine = '';
+
+function startBossIntro() {
+  bossCut = 'reveal'; bossCutT = 0;
+  game.active = false; // freeze the player sim; we drive the boss + camera manually
+  audio.bossIntro();   // the "tung tung tung" reveal sting
+  bossCutLine = BOSS_LINES[Math.floor(Math.random() * BOSS_LINES.length)];
+  biNameEl.textContent = bossEntity.name;
+  biLineEl.textContent = ''; biLineEl.classList.remove('show');
+  bossIntroEl.style.opacity = '0';
+  bossIntroEl.classList.remove('hidden');
+  bossBarEl.classList.add('hidden');
+}
+
+function updateBossIntro(dt) {
+  if (!bossCut || !bossEntity) return;
+  bossCutT += dt;
+  bossEntity.update(dt, game.players); // looming animation (boss is invulnerable in 'intro')
+
+  // Cinematic camera: dolly in + rise toward the boss's face, with a slow sway.
+  const b = bossEntity.group.position;
+  const k = Math.min(1, bossCutT / (BOSS_REVEAL + BOSS_SPEAK));
+  const dist = 25 - 14 * k, height = 1.4 + 2.1 * k, sway = Math.sin(bossCutT * 0.32) * 3.5;
+  const cam = game.players[0] && game.players[0].camera;
+  if (cam) { cam.position.set(b.x + sway, height, b.z + dist); cam.lookAt(b.x, 4.4, b.z); }
+
+  bossIntroEl.style.opacity = Math.min(1, bossCutT / 0.8).toFixed(2); // fade the overlay in
+
+  if (bossCut === 'reveal' && bossCutT >= BOSS_REVEAL) { // he speaks
+    bossCut = 'speak';
+    biLineEl.textContent = bossCutLine;
+    void biLineEl.offsetWidth; biLineEl.classList.add('show');
+    audio.bossSpeak?.(); audio.sting?.();
+  }
+  if (bossCutT >= BOSS_REVEAL + BOSS_SPEAK) endBossIntro();
+}
+
+function endBossIntro() {
+  bossCut = null;
+  bossIntroEl.classList.add('hidden');
+  // Put player 1 back at their spawn facing the boss (we hijacked their camera).
+  const p0 = game.players[0];
+  if (p0) { p0.yaw = 0; p0.pitch = 0; p0.camera.rotation.set(0, 0, 0); p0.camera.position.set(p0.spawnPos.x, 1.7, p0.spawnPos.z); p0.body.position.set(p0.spawnPos.x, 0, p0.spawnPos.z); }
+  bossBarEl.classList.remove('hidden');
+  audio.bossMusic();        // loop the fight music for the WHOLE fight
+  bossEntity.beginFight();  // turn the boss loose
+  if (document.pointerLockElement === renderer.domElement) {
+    game.active = true;     // pointer still held → straight into the fight
+  } else {
+    // The pointer was released during the cutscene (e.g. the player hit Esc). Drop
+    // into the pause menu so they can Resume + re-lock — never a frozen, dead sim.
+    game.active = false;
+    screenState = 'pause';
+    menuVignetteEl.classList.add('hidden');
+    screens.pause.classList.remove('hidden');
+    pauseSel = 0; renderPauseSel();
   }
 }
 
@@ -1081,6 +1157,7 @@ let showDebug = false;
 window.addEventListener('keydown', (e) => {
   // Win ending: swallow ALL keys during the cutscene (no skip); on the credits, any key returns.
   if (outroPhase) { if (outroPhase === 'credits') returnToMenu(); return; }
+  if (bossCut) return; // boss intro cutscene: input fully locked
   // Don't let the dev shortcuts (debug `, demo M) eat letters while naming.
   const typingName = screenState === 'lobby' && FIELDS[lobbyConfigs[0].cursor] === 'name';
   if (!typingName && e.code === 'Backquote') { showDebug = !showDebug; return; }
@@ -1121,6 +1198,7 @@ window.addEventListener('keydown', (e) => {
 game.onFrame = (dt) => {
   pollMenuGamepad();
   if (outroPhase) updateOutro(dt); // win cutscene/credits (runs after the frame is rendered)
+  if (bossCut) updateBossIntro(dt); // boss reveal cutscene (drives the boss + cinematic camera)
 
   // On the credits, a controller button also returns to the title (input stays
   // fully locked during the cutscene — handled by the guards above).
@@ -1154,8 +1232,8 @@ game.onFrame = (dt) => {
     }
   }
 
-  // Show gameplay HUD only while actually playing (not on the title screens or ending).
-  const showHud = !game.inMenu && started && !outroPhase;
+  // Show gameplay HUD only while actually playing (not on the title screens, ending, or boss reveal).
+  const showHud = !game.inMenu && started && !outroPhase && !bossCut;
   crosshairsEl.style.display = showHud ? '' : 'none';
   vignettesEl.style.display = showHud ? '' : 'none';
   promptsEl.style.display = showHud ? '' : 'none';

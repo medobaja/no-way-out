@@ -332,6 +332,7 @@ export class MonsterManager {
       const i = this.ctx.hittables.indexOf(m.hitMesh);
       if (i >= 0) this.ctx.hittables.splice(i, 1);
       this.ctx.scene.remove(m.group);
+      if (m.fx) { this.ctx.scene.remove(m.fx); disposeGroup(m.fx); } // boss world-space decal group
       if (m.kind !== 'mimic') disposeGroup(m.group); // mimic reuses buildCharacter() resources — leave it
     }
     this.monsters = [];
@@ -344,6 +345,13 @@ export class MonsterManager {
     if (this.monsters.length >= this.maxActive) return;
     this.monsters.push(new Monster(typeKey, this.ctx, position));
     this.ctx.audio?.sting?.(); // a new entity has appeared in the level
+  }
+
+  // Spawn ignoring maxActive — used by the boss to summon adds (it caps itself).
+  forceSpawn(typeKey, position) {
+    const m = new Monster(typeKey, this.ctx, position);
+    this.monsters.push(m);
+    return m;
   }
 
   _spawnPoint(players) {
