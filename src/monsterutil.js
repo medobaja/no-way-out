@@ -66,3 +66,24 @@ export function seenByAny(pos, players, level, range, coneCos) {
   }
   return false;
 }
+
+// Move `group` toward (tx,tz) at `speed`, facing the target, and SLIDE along walls
+// when blocked so monsters path around obstacles instead of grinding in place.
+// flankSign (±1, fixed per monster) picks a consistent slide side.
+export function moveTowardSliding(group, level, radius, tx, tz, speed, dt, flankSign) {
+  const pos = group.position;
+  let dx = tx - pos.x, dz = tz - pos.z;
+  const d = Math.hypot(dx, dz);
+  if (d <= 0.001) return;
+  dx /= d; dz /= d;
+  const sx = pos.x, sz = pos.z;
+  pos.x += dx * speed * dt; pos.z += dz * speed * dt;
+  group.rotation.y = Math.atan2(-dx, -dz);
+  let c = level.collide(pos.x, pos.z, radius); pos.x = c.x; pos.z = c.z;
+  // Barely moved => a wall is in the way: nudge perpendicular and re-collide.
+  // (Tight 0.2 threshold so a partially-successful step doesn't cause crab-drift.)
+  if (Math.hypot(pos.x - sx, pos.z - sz) < speed * dt * 0.2) {
+    pos.x += -dz * flankSign * speed * dt; pos.z += dx * flankSign * speed * dt;
+    c = level.collide(pos.x, pos.z, radius); pos.x = c.x; pos.z = c.z;
+  }
+}

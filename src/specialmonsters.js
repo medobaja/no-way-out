@@ -10,7 +10,7 @@
 //     watched (still shootable); backs off a little if stared at point-blank.
 import * as THREE from 'three';
 import { buildCharacter, makeNametag, buildWeaponModel } from './characters.js';
-import { bakeByMaterial, seenByAny } from './monsterutil.js';
+import { bakeByMaterial, seenByAny, moveTowardSliding } from './monsterutil.js';
 import { makeBody } from './decorations.js';
 
 const PRESETS = ['detective', 'soldier', 'medic', 'survivor'];
@@ -45,14 +45,15 @@ export class Mimic {
     this.kind = 'mimic';
     this.dead = false;
     this.revealed = false;
-    this.health = 70; this.maxHealth = 70;
-    this.attackTimer = 0;
+    this.health = 110; this.maxHealth = 110;
+    this.attackTimer = 0.5 + Math.random() * 0.3; // windup before the first hit
     this._flash = 0;
     this._knockVel = { x: 0, z: 0 };
+    this.flankSign = Math.random() < 0.5 ? 1 : -1;
     this._walk = Math.random() * Math.PI * 2;
     this.speed = 4.3;       // when revealed (a fast rusher)
     this.lurkSpeed = 1.7;   // disguised, sidling closer
-    this.damage = 14; this.attackRange = 1.8; this.attackCooldown = 1.1; this.knockback = 3.0;
+    this.damage = 20; this.attackRange = 1.8; this.attackCooldown = 1.1; this.knockback = 3.0;
 
     this.group = new THREE.Group();
 
@@ -158,10 +159,7 @@ export class Mimic {
   }
 
   _moveToward(tx, tz, speed, dt) {
-    const pos = this.group.position;
-    let dx = tx - pos.x, dz = tz - pos.z;
-    const d = Math.hypot(dx, dz);
-    if (d > 0.001) { dx /= d; dz /= d; pos.x += dx * speed * dt; pos.z += dz * speed * dt; this._face(dx, dz); }
+    moveTowardSliding(this.group, this.ctx.level, 0.5, tx, tz, speed, dt, this.flankSign); // path around walls
   }
   _face(dx, dz) { if (dx || dz) this.group.rotation.y = Math.atan2(-dx, -dz); }
   _applyKnockback(dt) {
@@ -191,14 +189,15 @@ export class Stalker {
     this.ctx = ctx;
     this.kind = 'stalker';
     this.dead = false;
-    this.health = 150; this.maxHealth = 150; // tanky — you must hold it in view to kill it
-    this.attackTimer = 0;
+    this.health = 160; this.maxHealth = 160; // tanky relentless hunter (killable by two-at-once with unlimited ammo)
+    this.attackTimer = 0.5 + Math.random() * 0.3; // windup before the first hit
     this._flash = 0;
     this._knockVel = { x: 0, z: 0 };
     this._bob = Math.random() * Math.PI * 2;
-    this._seen = false; this._losTimer = 0;
-    this.unseenSpeed = 5.6; this.damage = 30; this.attackRange = 2.0; this.attackCooldown = 1.3; this.knockback = 1.5;
-    this.seeRange = 30; this.coneCos = Math.cos(0.95); // ~54° half-angle "on screen"
+    this.flankSign = Math.random() < 0.5 ? 1 : -1;
+    // No longer a Weeping Angel — aggressive even while watched, but JUST below
+    // player move-speed (5) so a moving player can barely kite it (counterplay).
+    this.speed = 4.8; this.damage = 30; this.attackRange = 2.0; this.attackCooldown = 1.2; this.knockback = 1.5; // HEAVY but escapable
 
     this.group = new THREE.Group();
     this.bodyMat = new THREE.MeshStandardMaterial({ color: 0xb7b1a3, roughness: 0.85 });
@@ -217,7 +216,7 @@ export class Stalker {
     this.group.add(bakeByMaterial(visual));
 
     this.headMinY = 2.0; // the head sits at ~2.25
-    this.hitMesh = invisibleHitbox(this, 0.4, 1.7, 1.25); // full-height (legs → head), hittable while frozen
+    this.hitMesh = invisibleHitbox(this, 0.4, 1.7, 1.25); // full-height (legs → head)
     this.group.add(this.hitMesh);
     ctx.hittables.push(this.hitMesh);
 
@@ -243,19 +242,12 @@ export class Stalker {
     if (this._flash > 0) { this._flash -= dt; if (this._flash <= 0) this.bodyMat.emissive.setHex(0x000000); }
     const pos = this.group.position;
     const { nearest, nd } = nearestLiving(players, pos);
-    if (!nearest) { this._seen = false; return; }
+    if (!nearest) return;
 
-    this._face(nearest.body.position.x - pos.x, nearest.body.position.z - pos.z); // always watching you
-    this._losTimer -= dt; // throttled line-of-sight check (grid LoS is cheap, but no need every frame)
-    if (this._losTimer <= 0) { this._seen = seenByAny(pos, players, this.ctx.level, this.seeRange, this.coneCos); this._losTimer = 0.1; }
-    const seen = this._seen;
+    this._face(nearest.body.position.x - pos.x, nearest.body.position.z - pos.z); // always locked on
     this.attackTimer -= dt;
 
-    if (seen) {
-      // Frozen. If stared at point-blank, edge backwards so it can't be trivially
-      // stun-locked at the muzzle (you have to chase it down — turning away is fatal).
-      if (nd < 3.2) this._moveToward(2 * pos.x - nearest.body.position.x, 2 * pos.z - nearest.body.position.z, 1.3, dt);
-    } else if (nd <= this.attackRange) {
+    if (nd <= this.attackRange) {
       if (this.attackTimer <= 0) {
         this.attackTimer = this.attackCooldown;
         const ax = nearest.body.position.x - pos.x, az = nearest.body.position.z - pos.z;
@@ -267,22 +259,17 @@ export class Stalker {
         this.ctx.onDamage?.({ amount: this.damage, point: nearest.body.position.clone().setY(1.4), attacker: this, target: nearest });
       }
     } else {
-      this._moveToward(nearest.body.position.x, nearest.body.position.z, this.unseenSpeed, dt); // rush in
+      this._moveToward(nearest.body.position.x, nearest.body.position.z, this.speed, dt); // relentless rush, even while watched
     }
 
     this._applyKnockback(dt);
     const c = this.ctx.level.collide(pos.x, pos.z, 0.4);
     pos.x = c.x; pos.z = c.z;
-    // Statue-still while watched; only breathes/bobs when it can move (unseen).
-    if (seen) { this.group.position.y = 0; }
-    else { this._bob += dt * 3; this.group.position.y = Math.abs(Math.sin(this._bob)) * 0.03; }
+    this._bob += dt * 4; this.group.position.y = Math.abs(Math.sin(this._bob)) * 0.04;
   }
 
   _moveToward(tx, tz, speed, dt) {
-    const pos = this.group.position;
-    let dx = tx - pos.x, dz = tz - pos.z;
-    const d = Math.hypot(dx, dz);
-    if (d > 0.001) { dx /= d; dz /= d; pos.x += dx * speed * dt; pos.z += dz * speed * dt; }
+    moveTowardSliding(this.group, this.ctx.level, 0.4, tx, tz, speed, dt, this.flankSign); // path around walls
   }
   _face(dx, dz) { if (dx || dz) this.group.rotation.y = Math.atan2(-dx, -dz); }
   _applyKnockback(dt) {
@@ -316,10 +303,11 @@ export class CorpseAmbusher {
     this.kind = 'corpse';
     this.dead = false;
     this.risen = false;
-    this.health = 80; this.maxHealth = 80;
-    this.attackTimer = 0; this._flash = 0; this._knockVel = { x: 0, z: 0 };
+    this.health = 120; this.maxHealth = 120;
+    this.attackTimer = 0.5 + Math.random() * 0.3; this._flash = 0; this._knockVel = { x: 0, z: 0 }; // windup before the first hit
     this._riseAnim = 0;
-    this.speed = 4.7; this.damage = 16; this.attackRange = 1.9; this.attackCooldown = 1.1; this.knockback = 3.0;
+    this.flankSign = Math.random() < 0.5 ? 1 : -1;
+    this.speed = 4.7; this.damage = 26; this.attackRange = 1.9; this.attackCooldown = 1.1; this.knockback = 3.0; // surprise ambush hits HEAVY
 
     this.group = new THREE.Group();
     this.disguise = makeBody();                 // looks exactly like the decoration corpses
@@ -415,9 +403,7 @@ export class CorpseAmbusher {
   }
 
   _moveToward(tx, tz, speed, dt) {
-    const pos = this.group.position;
-    let dx = tx - pos.x, dz = tz - pos.z; const d = Math.hypot(dx, dz);
-    if (d > 0.001) { dx /= d; dz /= d; pos.x += dx * speed * dt; pos.z += dz * speed * dt; this._face(dx, dz); }
+    moveTowardSliding(this.group, this.ctx.level, 0.45, tx, tz, speed, dt, this.flankSign); // path around walls
   }
   _face(dx, dz) { if (dx || dz) this.group.rotation.y = Math.atan2(-dx, -dz); }
   _applyKnockback(dt) {

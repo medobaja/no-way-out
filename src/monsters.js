@@ -6,18 +6,18 @@
 // else, and deal damage to players on attack. A manager caps the active count.
 import * as THREE from 'three';
 import { Mimic, Stalker, CorpseAmbusher } from './specialmonsters.js';
-import { bakeByMaterial, segment, disposeGroup, seenByAny } from './monsterutil.js';
+import { bakeByMaterial, segment, disposeGroup, moveTowardSliding } from './monsterutil.js';
 
 export const MONSTER_TYPES = {
   wanderer: {
     name: 'Wanderer', kind: 'wanderer', color: 0x463a56,
-    health: 100, speed: 1.9, patrolSpeed: 0.8, knockback: 1.8, // heavy — shoves back less
-    damage: 18, attackRange: 1.8, attackCooldown: 1.3, sightRange: 8, // lurks until you're close, hits hard
+    health: 170, speed: 2.4, knockback: 1.5, // tanky, slow — a HEAVY bruiser
+    damage: 34, attackRange: 2.0, attackCooldown: 1.4, // hits hard — a real threat
   },
   crawler: {
     name: 'Crawler', kind: 'crawler', color: 0x6a2a2a,
-    health: 45, speed: 4.3, patrolSpeed: 1.2, knockback: 3.8, // light — jolts back hard
-    damage: 8, attackRange: 1.5, attackCooldown: 0.9, sightRange: 11, // ambush-rusher
+    health: 65, speed: 4.8, knockback: 3.6, // light, fast — a swarm rusher
+    damage: 13, attackRange: 1.6, attackCooldown: 0.85,
   },
 };
 
@@ -39,32 +39,29 @@ class Monster {
     this.health = this.type.health;
     this.maxHealth = this.type.health;
     this.dead = false;
-    this.state = 'patrol';
-    this.attackTimer = 0;
+    this.state = 'chase';   // always hunt the nearest player — never passively wander
+    this.attackTimer = rand(0.4, 0.8); // windup before the first hit (and desyncs a swarm's alpha-strike)
     this._flash = 0;
     this._stagger = 0;
     this._lunge = 0;
     this._hitRecoil = 0;             // quick scale-pop when shot
     this._knockVel = { x: 0, z: 0 }; // decaying knockback velocity
-    this._idle = rand(0, 3); // lurk/pause timer while patrolling
     this._bob = Math.random() * Math.PI * 2;
     this._growlTimer = rand(2, 5);
 
-    // --- Behaviour role: how it approaches you (varied so the pack isn't a
-    // single head-on blob). charger = straight in; flanker = arcs in from the
-    // side; ambusher = sneaks while unseen, lurks when watched, then pounces. ---
+    // --- Behaviour role: HOW it closes on you (varied so the pack isn't one
+    // head-on blob). charger = straight in; flanker = arcs in from the side;
+    // ambusher = closes then bursts out in a telegraphed pounce. All home in. ---
     this.kind = this.type.kind; // 'wanderer' | 'crawler' — honour the duck-typed interface
     this.behavior = this._pickBehavior(typeKey);
     this.flankSign = Math.random() < 0.5 ? 1 : -1;
-    this._seen = false; this._losTimer = rand(0, 0.2); this._pouncing = false; this._coil = 0;
+    this._pouncing = false; this._coil = 0;
 
     this.group = new THREE.Group();
     this._build();
     this.group.position.set(position.x, 0, position.z);
     ctx.scene.add(this.group);
     ctx.hittables.push(this.hitMesh);
-
-    this.patrolTarget = this._randomPoint();
   }
 
   _build() {
@@ -148,10 +145,6 @@ class Monster {
     if (this._lampMat) this._lampMat.emissive.offsetHSL((Math.random() - 0.5) * 0.05, 0, 0);
   }
 
-  _randomPoint() {
-    return this.ctx.level.randomFloorPoint();
-  }
-
   takeDamage(amount, point, dir) {
     if (this.dead) return;
     this.health -= amount;
@@ -164,7 +157,6 @@ class Monster {
       this._knockVel.x += (dir.x / hl) * this.type.knockback;
       this._knockVel.z += (dir.z / hl) * this.type.knockback;
     }
-    if (this.state === 'patrol') this.state = 'chase'; // shooting wakes it up
     if (this.health <= 0) this._die();
   }
 
@@ -198,7 +190,7 @@ class Monster {
       const d = Math.hypot(p.body.position.x - pos.x, p.body.position.z - pos.z);
       if (d < nd) { nd = d; nearest = p; }
     }
-    if (!nearest) { this.state = 'patrol'; return; } // everyone down → idle
+    if (!nearest) return; // everyone down → idle in place
 
     const t = this.type;
 
@@ -206,48 +198,32 @@ class Monster {
     if (this._stagger > 0) {
       this._stagger -= dt;
     } else {
-      // --- Finite state machine ---
-      if (this.state === 'patrol') {
-        if (nd < t.sightRange) {
-          this.state = 'chase';
-          this.ctx.audio?.growl?.();
-        } else if (this._idle > 0) {
-          this._idle -= dt; // lurk in place — stand still and wait
-        } else {
-          this._moveToward(this.patrolTarget.x, this.patrolTarget.z, t.patrolSpeed, dt);
-          if (Math.hypot(this.patrolTarget.x - pos.x, this.patrolTarget.z - pos.z) < 0.6) {
-            this.patrolTarget = this._randomPoint();
-            this._idle = rand(2, 5); // pause and lurk before roaming again
-          }
-        }
-      } else if (this.state === 'chase') {
-        if (nd > t.sightRange * 1.6) { this.state = 'patrol'; this._pouncing = false; this._coil = 0; }
-        else if (nd <= t.attackRange) this.state = 'attack';
-        else this._advance(nearest, nd, t, dt, players);
-      } else if (this.state === 'attack') {
+      // --- Always homing in: attack when in range, otherwise close the gap ---
+      const inRange = nd <= t.attackRange * (this.state === 'attack' ? 1.3 : 1.0); // hysteresis
+      if (inRange) {
+        this.state = 'attack';
         this._face(nearest.body.position.x - pos.x, nearest.body.position.z - pos.z);
-        if (nd > t.attackRange * 1.2) {
-          this.state = 'chase';
-        } else {
-          this.attackTimer -= dt;
-          if (this.attackTimer <= 0) {
-            this.attackTimer = t.attackCooldown;
-            const ax = nearest.body.position.x - pos.x, az = nearest.body.position.z - pos.z;
-            const al = Math.hypot(ax, az) || 1;
-            nearest.takeDamage(t.damage, null, { x: ax / al, z: az / al }); // shove the player away
-            this.ctx.effects.blood(nearest.body.position.clone().setY(1.1));
-            this.ctx.onDamage?.({ amount: t.damage, point: nearest.body.position.clone().setY(1.4), attacker: this, target: nearest }); // floating "damage taken"
-            this.ctx.audio?.monsterHit?.();
-            this._lunge = 0.15;
-          }
+        this.attackTimer -= dt;
+        if (this.attackTimer <= 0) {
+          this.attackTimer = t.attackCooldown;
+          const ax = nearest.body.position.x - pos.x, az = nearest.body.position.z - pos.z;
+          const al = Math.hypot(ax, az) || 1;
+          nearest.takeDamage(t.damage, null, { x: ax / al, z: az / al }); // shove the player away
+          this.ctx.effects.blood(nearest.body.position.clone().setY(1.1));
+          this.ctx.onDamage?.({ amount: t.damage, point: nearest.body.position.clone().setY(1.4), attacker: this, target: nearest }); // floating "damage taken"
+          this.ctx.audio?.monsterHit?.();
+          this._lunge = 0.15;
         }
+      } else {
+        this.state = 'chase';
+        this._advance(nearest, nd, t, dt, players); // role-varied approach
       }
     }
 
     // Occasional growl while hunting.
     this._growlTimer -= dt;
     if (this._growlTimer <= 0) {
-      if (this.state !== 'patrol') this.ctx.audio?.growl?.();
+      this.ctx.audio?.growl?.();
       this._growlTimer = rand(3, 6);
     }
 
@@ -263,9 +239,9 @@ class Monster {
     }
 
     // Bob + a subtle side-to-side scuttle so the baked legs don't read as gliding.
-    this._bob += dt * (this.state === 'patrol' ? 4 : 8);
+    this._bob += dt * 8;
     this.group.position.y = Math.abs(Math.sin(this._bob)) * (t.kind === 'crawler' ? 0.04 : 0.08);
-    this.group.rotation.z = this.state === 'patrol' ? 0 : Math.sin(this._bob * 2) * (t.kind === 'crawler' ? 0.045 : 0.022);
+    this.group.rotation.z = Math.sin(this._bob * 2) * (t.kind === 'crawler' ? 0.045 : 0.022);
 
     // Lamp-head glow: gentle pulse + a short sputtery flicker (clamped > 0; cheap, no real light).
     if (this._lampMat) {
@@ -288,17 +264,7 @@ class Monster {
   }
 
   _moveToward(tx, tz, speed, dt) {
-    const pos = this.group.position;
-    let dx = tx - pos.x, dz = tz - pos.z;
-    const d = Math.hypot(dx, dz);
-    if (d > 0.001) {
-      dx /= d; dz /= d;
-      pos.x += dx * speed * dt;
-      pos.z += dz * speed * dt;
-      this._face(dx, dz);
-    }
-    const c = this.ctx.level.collide(pos.x, pos.z, MONSTER_RADIUS);
-    pos.x = c.x; pos.z = c.z;
+    moveTowardSliding(this.group, this.ctx.level, MONSTER_RADIUS, tx, tz, speed, dt, this.flankSign);
   }
 
   _face(dx, dz) {
@@ -328,35 +294,21 @@ class Monster {
     }
   }
 
-  // Sneak while unseen, lurk/sidestep when watched, then BURST out when close.
+  // Home in, then BURST out in a telegraphed pounce when close (the "ambush").
   _ambush(target, nd, t, dt, players) {
     const pos = this.group.position;
     const px = target.body.position.x, pz = target.body.position.z;
     const pounceRange = t.attackRange * 2.6;
-    if (this._coil > 0) { // winding up — hunch and hold, then release into the rush
-      this._coil -= dt; this._face(px - pos.x, pz - pos.z);
-      return;
-    }
-    this._losTimer -= dt;
-    if (this._losTimer <= 0) { this._seen = this._seenByAny(players); this._losTimer = 0.2; }
-
+    if (this._coil > 0) { this._coil -= dt; this._face(px - pos.x, pz - pos.z); return; } // winding up — hunch and hold
+    if (this._pouncing && nd > pounceRange) this._pouncing = false; // escaped the pounce → re-arm for next time
     if (this._pouncing || nd <= pounceRange) {
       if (!this._pouncing) { // telegraph: coil + sting, THEN burst out
         this._pouncing = true; this._coil = 0.3; this.ctx.audio?.sting?.(); this.ctx.audio?.growl?.(); return;
       }
-      this._moveToward(px, pz, t.speed * 1.5, dt); // explosive rush
-    } else if (this._seen) {
-      // Being watched from range — don't walk into the open; creep sideways to
-      // break line of sight and wait around the corner.
-      let dx = px - pos.x, dz = pz - pos.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
-      this._moveToward(pos.x - dz * this.flankSign, pos.z + dx * this.flankSign, t.patrolSpeed, dt);
+      this._moveToward(px, pz, t.speed * 1.6, dt); // explosive rush
     } else {
-      this._moveToward(px, pz, t.speed * 0.85, dt); // unseen — close the gap to set up
+      this._moveToward(px, pz, t.speed, dt); // close the gap at full speed
     }
-  }
-
-  _seenByAny(players) {
-    return seenByAny(this.group.position, players, this.ctx.level, this.type.sightRange + 6, Math.cos(1.0));
   }
 }
 
