@@ -29,12 +29,14 @@ function barkTexture() {
 // first pass; all stay telegraphed so they're dodgeable on foot (walk 5 m/s):
 //   pound has a 1.5s windup x 5 = 7.5m of run vs its 9m radius, etc.
 const ATTACKS = {
-  slam:    { telegraph: 0.95, active: 0.5,  recover: 0.75, radius: 7.5, damage: 32, front: true },
-  charge:  { telegraph: 1.15, active: 1.35, recover: 0.9,  speed: 13, damage: 32, hitR: 2.8 },
-  pound:   { telegraph: 1.7,  active: 0.55, recover: 1.0,  radius: 8.5, damage: 40 }, // longer windup → dodgeable on foot
-  summon:  { telegraph: 1.5,  active: 0.45, recover: 1.6,  count: 3 },                       // calls in fast adds
-  barrage: { telegraph: 1.7,  active: 1.7,  recover: 1.2,  strikes: 6, radius: 3.2, damage: 22 }, // raining AoE strikes
+  slam:    { telegraph: 0.95, active: 0.5,  recover: 0.75, radius: 7.5, damage: 38, front: true },
+  charge:  { telegraph: 1.15, active: 1.35, recover: 0.9,  speed: 13, damage: 42, hitR: 2.8 },
+  pound:   { telegraph: 1.7,  active: 0.55, recover: 1.0,  radius: 8.5, damage: 50 }, // longer windup → dodgeable on foot
+  summon:  { telegraph: 1.5,  active: 0.45, recover: 1.6,  count: 4 },                       // calls in a WAVE of tough adds
+  barrage: { telegraph: 1.7,  active: 1.7,  recover: 1.2,  strikes: 6, radius: 3.2, damage: 26 }, // raining AoE strikes
 };
+
+const WAVE_INTERVAL = 16; // he calls a fresh wave at least this often (shrinks as he rages)
 
 function nearestLiving(players, pos) {
   let nearest = null, nd = Infinity;
@@ -64,6 +66,8 @@ export class Boss {
     this._charge = { x: 0, z: 0, hit: false };
     this._swing = 0;        // bat-swing animation phase
     this._introSway = 0;
+    this._waveT = 0;        // countdown to the next forced summon WAVE
+    this._phase = 0;        // 0/1/2 — escalates as he crosses 2/3 and 1/3 HP
 
     this.group = new THREE.Group();
     this.fx = new THREE.Group(); ctx.scene.add(this.fx); // WORLD-space attack decals (summon/barrage)
@@ -160,12 +164,19 @@ export class Boss {
   }
 
   // Called by main.js when the intro cutscene ends — the fight begins.
-  beginFight() { if (this.state === 'intro') { this.state = 'idle'; this.stateT = 0.7; } }
+  beginFight() { if (this.state === 'intro') { this.state = 'idle'; this.stateT = 0.7; this._waveT = 5; } } // first wave ~5 s in
 
   takeDamage(amount, point, dir) {
     if (this.dead || this.state === 'intro') return; // invulnerable during the reveal
     this.health -= amount;
     this._flash = 1; this._hitRecoil = 0.4; // flare the bark glow on hit (decayed in update)
+    // Phase beats: crossing 2/3 then 1/3 HP, he ROARS and calls a wave immediately —
+    // a clear climax escalation toward the kill.
+    const frac = this.health / this.maxHealth;
+    if ((this._phase === 0 && frac <= 0.66) || (this._phase === 1 && frac <= 0.33)) {
+      this._phase++; this._waveT = 0; // force a wave at the next opening
+      this.ctx.audio?.sting?.(); this.ctx.audio?.growl?.();
+    }
     if (this.health <= 0) this._die();
   }
 
@@ -178,6 +189,7 @@ export class Boss {
     const pos = this.group.position;
 
     if (this.state === 'intro') { this._intro(dt); this._animMarkers(dt); return; }
+    this._waveT -= dt; // wave clock ticks in REAL time, checked when he next returns to idle
 
     const { nearest, nd } = nearestLiving(players, pos);
     if (nearest && this.state !== 'attack') this._face(nearest.body.position.x - pos.x, nearest.body.position.z - pos.z);
@@ -185,7 +197,8 @@ export class Boss {
     if (this.state === 'idle') {
       if (nearest && nd > 5) this._moveToward(nearest.body.position.x, nearest.body.position.z, this.walkSpeed, dt);
       this.stateT -= dt;
-      if (this.stateT <= 0 && nearest) this._chooseAttack(nd, players);
+      // A wave is overdue → force a summon; otherwise pick an attack normally.
+      if (this.stateT <= 0 && nearest) this._chooseAttack(nd, players, this._waveT <= 0 ? 'summon' : null);
     } else if (this.state === 'telegraph') {
       this.atkT -= dt;
       this._animTelegraph();
@@ -197,7 +210,8 @@ export class Boss {
     } else if (this.state === 'recover') {
       this.stateT -= dt;
       this._swing = Math.max(0, this._swing - dt * 2);
-      if (this.stateT <= 0) { this.state = 'idle'; this.stateT = rand(0.5, 1.2); }
+      // The lower his HP, the less he rests between attacks (down to ~40% the pause).
+      if (this.stateT <= 0) { this.state = 'idle'; this.stateT = rand(0.5, 1.2) * (0.6 + 0.4 * this.health / this.maxHealth); }
     }
 
     // Bat swing + idle sway, lean recoil, shockwave, marker fx, arena clamp.
@@ -219,16 +233,22 @@ export class Boss {
     this.group.rotation.z = Math.sin(this._introSway * 1.1) * 0.02;
   }
 
-  _chooseAttack(nd, players) {
+  _chooseAttack(nd, players, force) {
     const r = Math.random();
-    // Near: slam / pound / summon; far: charge / barrage / pound. Specials sprinkled in.
-    if (nd < 8) this.attack = r < 0.34 ? 'slam' : (r < 0.6 ? 'pound' : (r < 0.8 ? 'summon' : 'barrage'));
-    else        this.attack = r < 0.4 ? 'charge' : (r < 0.62 ? 'pound' : (r < 0.82 ? 'barrage' : 'summon'));
+    // Near: slam / pound / summon; far: charge / barrage / pound. Specials sprinkled
+    // in. `force` (the overdue-wave trigger) overrides the roll with a guaranteed summon.
+    if (force) this.attack = force;
+    else if (nd < 8) this.attack = r < 0.34 ? 'slam' : (r < 0.6 ? 'pound' : (r < 0.8 ? 'summon' : 'barrage'));
+    else            this.attack = r < 0.4 ? 'charge' : (r < 0.62 ? 'pound' : (r < 0.82 ? 'barrage' : 'summon'));
     this.state = 'telegraph';
     this.atkT = ATTACKS[this.attack].telegraph;
     this.ctx.audio?.growl?.();
-    if (this.attack === 'summon') this._setupSummon(players);
-    else if (this.attack === 'barrage') this._setupBarrage(players);
+    if (this.attack === 'summon') {
+      // Reset the wave clock (shorter as he rages) so waves keep rolling whether the
+      // summon came from the timer or the random roll.
+      this._waveT = WAVE_INTERVAL * (0.55 + 0.45 * this.health / this.maxHealth);
+      this._setupSummon(players);
+    } else if (this.attack === 'barrage') this._setupBarrage(players);
   }
 
   // The local decal is a CHILD of the (rotated) boss group, so positions are LOCAL:

@@ -963,14 +963,18 @@ function setupBoss() {
   if (objective) { objective.dispose(); objective = null; }
   game.world.objective = null;       // the boss IS the objective
   game.exitUnlocked = false; game.exitPoint = null;
-  const hp = 3200 * Math.max(1, game.players.length); // bigger, tankier boss; scales to team size
+  const hp = 4400 * Math.max(1, game.players.length); // bigger, tankier boss; scales to team size
   bossEntity = new Boss(
     {
       scene, level, hittables, effects, audio,
       onDamage: registerDamage, onDefeated: onBossDefeated,
-      // The boss summons fast adds; cap the total (boss + up to 4 adds) so it stays
-      // smooth on split-screen AND fair — adds also drop ammo when you kill them.
-      onSummon: (x, z) => { if (monsters.monsters.length < 5) monsters.forceSpawn('crawler', { x, z }); },
+      // The boss is the SOURCE of the horde: he calls waves of ELITE adds (tougher,
+      // bigger, harder-hitting) throughout the fight. Cap the ADDS at 7 so it stays
+      // smooth on split-screen AND fair — adds drop ammo when you kill them.
+      onSummon: (x, z) => {
+        const adds = monsters.monsters.reduce((n, m) => n + (m.kind !== 'boss' ? 1 : 0), 0);
+        if (adds < 7) monsters.forceSpawn(Math.random() < 0.65 ? 'crawler' : 'wanderer', { x, z }, { tough: true });
+      },
     },
     level.bossSpawn, hp
   );

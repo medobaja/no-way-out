@@ -33,11 +33,16 @@ function hitCollider(target, geometry, y) {
 }
 
 class Monster {
-  constructor(typeKey, ctx, position) {
+  constructor(typeKey, ctx, position, opts = {}) {
     this.ctx = ctx; // { scene, bounds, hittables, effects, audio }
     this.type = MONSTER_TYPES[typeKey];
-    this.health = this.type.health;
-    this.maxHealth = this.type.health;
+    // Boss-summoned ELITE: tankier, hits harder, bigger + redder so it reads as a
+    // minion of the boss, not a stray wanderer. (The shared type object is never
+    // mutated — only these per-instance fields.)
+    this.tough = !!opts.tough;
+    this._dmgMul = this.tough ? 1.5 : 1;
+    this.health = this.type.health * (this.tough ? 2.0 : 1);
+    this.maxHealth = this.health;
     this.dead = false;
     this.state = 'chase';   // always hunt the nearest player — never passively wander
     this.attackTimer = rand(0.4, 0.8); // windup before the first hit (and desyncs a swarm's alpha-strike)
@@ -139,9 +144,11 @@ class Monster {
     this.group.add(this.hitMesh);
 
     // Per-instance variety so two of the same type don't read as identical twins.
-    this._baseScale = 0.9 + Math.random() * 0.28;
+    // Elites are noticeably bigger so the boss's wave stands out at a glance.
+    this._baseScale = (0.9 + Math.random() * 0.28) * (this.tough ? 1.35 : 1);
     this.group.scale.setScalar(this._baseScale);
     this.bodyMat.color.offsetHSL((Math.random() - 0.5) * 0.06, 0, (Math.random() - 0.5) * 0.12);
+    if (this.tough) this.bodyMat.color.lerp(new THREE.Color(0x8a1010), 0.5); // angry red elite tint
     if (this._lampMat) this._lampMat.emissive.offsetHSL((Math.random() - 0.5) * 0.05, 0, 0);
   }
 
@@ -206,11 +213,12 @@ class Monster {
         this.attackTimer -= dt;
         if (this.attackTimer <= 0) {
           this.attackTimer = t.attackCooldown;
+          const dmg = t.damage * this._dmgMul; // elites (boss adds) hit harder
           const ax = nearest.body.position.x - pos.x, az = nearest.body.position.z - pos.z;
           const al = Math.hypot(ax, az) || 1;
-          nearest.takeDamage(t.damage, null, { x: ax / al, z: az / al }); // shove the player away
+          nearest.takeDamage(dmg, null, { x: ax / al, z: az / al }); // shove the player away
           this.ctx.effects.blood(nearest.body.position.clone().setY(1.1));
-          this.ctx.onDamage?.({ amount: t.damage, point: nearest.body.position.clone().setY(1.4), attacker: this, target: nearest }); // floating "damage taken"
+          this.ctx.onDamage?.({ amount: dmg, point: nearest.body.position.clone().setY(1.4), attacker: this, target: nearest }); // floating "damage taken"
           this.ctx.audio?.monsterHit?.();
           this._lunge = 0.15;
         }
@@ -353,8 +361,8 @@ export class MonsterManager {
   }
 
   // Spawn ignoring maxActive — used by the boss to summon adds (it caps itself).
-  forceSpawn(typeKey, position) {
-    const m = new Monster(typeKey, this.ctx, position);
+  forceSpawn(typeKey, position, opts) {
+    const m = new Monster(typeKey, this.ctx, position, opts);
     this.monsters.push(m);
     return m;
   }
