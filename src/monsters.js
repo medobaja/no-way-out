@@ -281,16 +281,21 @@ class Monster {
   _advance(target, nd, t, dt, players) {
     const pos = this.group.position;
     const px = target.body.position.x, pz = target.body.position.z;
-    if (this.behavior === 'flanker' && nd > t.attackRange * 1.8) {
-      // Arc in from the side: aim at a point off the player's flank that narrows
-      // as we close, so we curve around instead of charging straight in.
-      let dx = px - pos.x, dz = pz - pos.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
-      const off = Math.min(nd * 0.6, 4) * this.flankSign;
-      this._moveToward(px - dz * off, pz + dx * off, t.speed, dt);
-    } else if (this.behavior === 'ambusher') {
+    const los = !this.ctx.level.losClear || this.ctx.level.losClear(pos.x, pos.z, px, pz);
+    // Only the final approach (close AND in clear sight) goes straight at the player.
+    // Anything further — or blocked — routes THROUGH the maze via the flow field. A
+    // thin line of sight can be clear across a long open lane while the monster's
+    // 0.5 m body snags on pillar edges, so far direct chases stall out; the cell path
+    // keeps the whole body on open tiles, around walls and through doorways.
+    if (nd > 4 || !los) {
+      const wp = this.ctx.level.flowWaypoint && this.ctx.level.flowWaypoint(pos.x, pos.z);
+      this._moveToward(wp ? wp.x : px, wp ? wp.z : pz, t.speed, dt);
+      return;
+    }
+    if (this.behavior === 'ambusher') {
       this._ambush(target, nd, t, dt, players);
     } else {
-      this._moveToward(px, pz, t.speed, dt); // charger — straight in
+      this._moveToward(px, pz, t.speed, dt); // close in for the kill
     }
   }
 
@@ -355,9 +360,12 @@ export class MonsterManager {
   }
 
   _spawnPoint(players) {
-    // A floor tile well away from the players, so monsters appear deeper in the
-    // maze and ambush rather than crowd in.
-    return this.ctx.level.randomFloorPoint(players, 9);
+    // Survival surge: ring the players (9–22 m) so the swarm actually reaches them
+    // within a few seconds and the pressure never lets up. Other stages spawn deep
+    // in the maze, so monsters appear further off and ambush rather than crowd in.
+    return this.surge
+      ? this.ctx.level.randomFloorPoint(players, 9, 22)
+      : this.ctx.level.randomFloorPoint(players, 9);
   }
 
   update(dt, players) {
@@ -375,6 +383,7 @@ export class MonsterManager {
       this._spawnOne(players);
       this.spawnTimer = this.spawnInterval;
     }
+    if (this.ctx.level.computeFlow) this.ctx.level.computeFlow(players); // refresh the nav field so every monster can path to the players
     for (const mon of this.monsters) mon.update(dt, players);
   }
 

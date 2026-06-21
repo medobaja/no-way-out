@@ -435,6 +435,50 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false, theme = 'def
     return true;
   }
 
+  // --- Navigation flow field: a multi-source breadth-first search from the player
+  //     tiles that gives every open cell the next cell toward the NEAREST player.
+  //     The MonsterManager recomputes it once per frame (one BFS, O(cells), reused
+  //     by every monster), so monsters ROUTE THROUGH the maze (around walls, through
+  //     doorways) instead of grinding straight into a wall and getting stuck. ---
+  const _flowParent = new Int32Array(cols * rows);
+  const _flowQueue = new Int32Array(cols * rows);
+  let _flowReady = false;
+  function computeFlow(players) {
+    _flowParent.fill(-1);
+    let head = 0, tail = 0;
+    for (const p of players) {
+      if (p.downed) continue;
+      const ci = Math.floor(p.body.position.x / TILE), cj = Math.floor(p.body.position.z / TILE);
+      if (ci < 0 || ci >= cols || cj < 0 || cj >= rows || grid[cj][ci] === 1) continue;
+      const idx = cj * cols + ci;
+      if (_flowParent[idx] === -1) { _flowParent[idx] = idx; _flowQueue[tail++] = idx; } // source: self-parent
+    }
+    while (head < tail) {
+      const idx = _flowQueue[head++], ci = idx % cols, cj = (idx / cols) | 0;
+      if (ci + 1 < cols && grid[cj][ci + 1] === 0 && _flowParent[idx + 1] === -1) { _flowParent[idx + 1] = idx; _flowQueue[tail++] = idx + 1; }
+      if (ci - 1 >= 0   && grid[cj][ci - 1] === 0 && _flowParent[idx - 1] === -1) { _flowParent[idx - 1] = idx; _flowQueue[tail++] = idx - 1; }
+      if (cj + 1 < rows && grid[cj + 1][ci] === 0 && _flowParent[idx + cols] === -1) { _flowParent[idx + cols] = idx; _flowQueue[tail++] = idx + cols; }
+      if (cj - 1 >= 0   && grid[cj - 1][ci] === 0 && _flowParent[idx - cols] === -1) { _flowParent[idx - cols] = idx; _flowQueue[tail++] = idx - cols; }
+    }
+    _flowReady = tail > 0;
+  }
+  // Centre of the next cell toward the nearest player from world (x,z), or null
+  // (no player, unreachable, or already in the player's cell).
+  function flowWaypoint(x, z) {
+    if (!_flowReady) return null;
+    let ci = Math.floor(x / TILE), cj = Math.floor(z / TILE);
+    if (ci < 0 || ci >= cols || cj < 0 || cj >= rows) return null;
+    let idx = cj * cols + ci;
+    if (grid[cj][ci] === 1) { // nudged into a wall cell → snap to a reachable open neighbour
+      const cand = [idx + 1, idx - 1, idx + cols, idx - cols];
+      idx = cand.find((n) => n >= 0 && n < cols * rows && grid[(n / cols) | 0][n % cols] === 0 && _flowParent[n] !== -1);
+      if (idx == null) return null;
+    }
+    const par = _flowParent[idx];
+    if (par === -1 || par === idx) return null;
+    return { x: ((par % cols) + 0.5) * TILE, z: (((par / cols) | 0) + 0.5) * TILE };
+  }
+
   // --- Spawn helpers ---
   const tileCenter = (i, j) => ({ x: (i + 0.5) * TILE, z: (j + 0.5) * TILE });
 
@@ -500,15 +544,20 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false, theme = 'def
 
   const floorTiles = [];
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) if (grid[j][i] === 0) floorTiles.push([i, j]);
-  function randomFloorPoint(players = null, minDist = 8) {
+  function randomFloorPoint(players = null, minDist = 8, maxDist = Infinity) {
     for (let t = 0; t < 24; t++) {
       const [i, j] = floorTiles[randInt(floorTiles.length)];
       const p = tileCenter(i, j);
-      let ok = true;
+      // Not on top of anyone (>= minDist from EVERY player), but — when a maxDist is
+      // given — close to SOMEONE (<= maxDist from at least one), so survival spawns
+      // ring the players instead of trickling in from across the maze.
+      let ok = true, near = maxDist === Infinity;
       if (players) for (const pl of players) {
-        if (Math.hypot(pl.body.position.x - p.x, pl.body.position.z - p.z) < minDist) { ok = false; break; }
+        const d = Math.hypot(pl.body.position.x - p.x, pl.body.position.z - p.z);
+        if (d < minDist) { ok = false; break; }
+        if (d <= maxDist) near = true;
       }
-      if (ok) return p;
+      if (ok && near) return p;
     }
     const [i, j] = floorTiles[randInt(floorTiles.length)];
     return tileCenter(i, j);
@@ -520,7 +569,7 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false, theme = 'def
   addDecorations({ group, TILE, WALL_H, cols, rows, isWall, tileCenter, floorTiles, spawnPoints, exitPoint, colliders: propColliders, interactables, corpses });
 
   return {
-    group, collide, groundHeightAt, losClear, randomFloorPoint, spawnPoints, exitPoint, setExitLocked, interactables, corpses,
+    group, collide, groundHeightAt, losClear, computeFlow, flowWaypoint, randomFloorPoint, spawnPoints, exitPoint, setExitLocked, interactables, corpses,
     solids, water: pool, // pool theme = ankle-deep water across the floor (drives the wet-step sound)
     bounds: { minX: 0, maxX: worldW, minZ: 0, maxZ: worldD },
     ceilingY: WALL_H,

@@ -264,13 +264,14 @@ function surviveObjective(def, ctx) {
     get total() { return total; },
     update(dt) {
       t = Math.max(0, t - dt);
-      // Escalate the swarm as the clock drops: cap 10 -> 12 active, refills speed
-      // up from every 1.8s to 0.9s. Capped so it stays intense but survivable now
-      // that every monster homes in + hits hard. The cap + fog keep it smooth.
+      // A real survival gauntlet: a big swarm that ramps as the clock drops — cap
+      // 14 -> 18 active, refills speeding up from every 1.2s to 0.6s, so as monsters
+      // die new ones keep streaming in. Now that they actually path to you (flow
+      // field), 18 is a constant siege; the cap + fog keep it smooth on split-screen.
       if (monsters) {
         const k = 1 - t / total; // 0 at the start, 1 at the end
-        monsters.maxActive = Math.round(10 + k * 2);
-        monsters.spawnInterval = Math.max(0.9, 1.8 - k * 0.9);
+        monsters.maxActive = Math.round(14 + k * 4);
+        monsters.spawnInterval = Math.max(0.6, 1.2 - k * 0.6);
         monsters.surge = true; // mixed all-types climax spawn mix
       }
     },

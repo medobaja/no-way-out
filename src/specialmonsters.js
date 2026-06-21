@@ -10,7 +10,7 @@
 //     watched (still shootable); backs off a little if stared at point-blank.
 import * as THREE from 'three';
 import { buildCharacter, makeNametag, buildWeaponModel } from './characters.js';
-import { bakeByMaterial, seenByAny, moveTowardSliding } from './monsterutil.js';
+import { bakeByMaterial, seenByAny, moveTowardSliding, pathTarget } from './monsterutil.js';
 import { makeBody } from './decorations.js';
 
 const PRESETS = ['detective', 'soldier', 'medic', 'survivor'];
@@ -143,7 +143,8 @@ export class Mimic {
         this.ctx.onDamage?.({ amount: this.damage, point: nearest.body.position.clone().setY(1.4), attacker: this, target: nearest });
       }
     } else {
-      this._moveToward(nearest.body.position.x, nearest.body.position.z, this.revealed ? this.speed : this.lurkSpeed, dt);
+      { const tg = pathTarget(this.ctx.level, this.group.position, nearest.body.position.x, nearest.body.position.z);
+        this._moveToward(tg.x, tg.z, this.revealed ? this.speed : this.lurkSpeed, dt); }
     }
 
     // Disguise walk: legs + left arm swing; the gun arm stays in the hold pose.
@@ -259,7 +260,8 @@ export class Stalker {
         this.ctx.onDamage?.({ amount: this.damage, point: nearest.body.position.clone().setY(1.4), attacker: this, target: nearest });
       }
     } else {
-      this._moveToward(nearest.body.position.x, nearest.body.position.z, this.speed, dt); // relentless rush, even while watched
+      { const tg = pathTarget(this.ctx.level, this.group.position, nearest.body.position.x, nearest.body.position.z);
+        this._moveToward(tg.x, tg.z, this.speed, dt); } // relentless rush, even while watched (routes via the maze flow field)
     }
 
     this._applyKnockback(dt);
@@ -391,7 +393,8 @@ export class CorpseAmbusher {
         this.ctx.onDamage?.({ amount: this.damage, point: nearest.body.position.clone().setY(1.4), attacker: this, target: nearest });
       }
     } else {
-      this._moveToward(nearest.body.position.x, nearest.body.position.z, this.speed, dt);
+      { const tg = pathTarget(this.ctx.level, this.group.position, nearest.body.position.x, nearest.body.position.z);
+        this._moveToward(tg.x, tg.z, this.speed, dt); }
     }
 
     if (this._riseAnim > 0) { this._riseAnim -= dt; this.risenForm.scale.setScalar(1 + Math.max(0, this._riseAnim) * 0.8); } // spring-up pop

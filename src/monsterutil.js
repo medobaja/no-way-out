@@ -87,3 +87,17 @@ export function moveTowardSliding(group, level, radius, tx, tz, speed, dt, flank
     c = level.collide(pos.x, pos.z, radius); pos.x = c.x; pos.z = c.z;
   }
 }
+
+// World point a hunting monster should move toward: the player directly only when
+// CLOSE and in clear sight, otherwise the next flow-field waypoint that routes
+// around walls / through doorways toward the nearest player. Far direct chases get
+// the monster's body stuck on pillar edges that a thin line-of-sight check misses,
+// so beyond ~4 m we always follow the flow field (cell path = whole body stays
+// clear). Falls back to the player position when the level has no flow field (the
+// open boss arena, where LOS is always clear anyway).
+export function pathTarget(level, pos, px, pz) {
+  const near = Math.hypot(px - pos.x, pz - pos.z) <= 4;
+  if (near && (!level.losClear || level.losClear(pos.x, pos.z, px, pz))) return { x: px, z: pz };
+  const wp = level.flowWaypoint && level.flowWaypoint(pos.x, pos.z);
+  return wp || { x: px, z: pz };
+}
