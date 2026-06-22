@@ -297,19 +297,20 @@ export class Audio {
     bus.gain.exponentialRampToValueAtTime(1, t + 1.5); // fade in
     bus.connect(this.master);
 
-    // Deep drone — two detuned low oscillators through a lowpass.
-    const droneGain = this.ctx.createGain(); droneGain.gain.value = 0.12; droneGain.connect(bus);
+    // Deep drone — two detuned low oscillators through a lowpass (kept subtle).
+    const droneGain = this.ctx.createGain(); droneGain.gain.value = 0.09; droneGain.connect(bus);
     const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 200; lp.connect(droneGain);
     const o1 = this.ctx.createOscillator(); o1.type = 'sawtooth'; o1.frequency.value = 42; o1.connect(lp);
     const o2 = this.ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = 55; o2.connect(lp);
 
-    // Fluorescent mains buzz — 120 Hz bandpass with a slow tremolo (flicker).
-    const buzzGain = this.ctx.createGain(); buzzGain.gain.value = 0.04; buzzGain.connect(bus);
+    // Fluorescent mains buzz — a FAINT 120 Hz hum with a gentle flicker (was a heavy
+    // 0.7 Hz throb that read as a weird pulsing noise; now a subtle background hum).
+    const buzzGain = this.ctx.createGain(); buzzGain.gain.value = 0.022; buzzGain.connect(bus);
     const buzz = this.ctx.createOscillator(); buzz.type = 'square'; buzz.frequency.value = 120;
     const buzzBp = this.ctx.createBiquadFilter(); buzzBp.type = 'bandpass'; buzzBp.frequency.value = 120; buzzBp.Q.value = 8;
     buzz.connect(buzzBp); buzzBp.connect(buzzGain);
-    const lfo = this.ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 0.7;
-    const lfoGain = this.ctx.createGain(); lfoGain.gain.value = 0.022;
+    const lfo = this.ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 0.5;
+    const lfoGain = this.ctx.createGain(); lfoGain.gain.value = 0.006; // shallow flicker, not a pulse
     lfo.connect(lfoGain); lfoGain.connect(buzzGain.gain); // tremolo on the buzz
 
     // Air / room tone — very quiet looping filtered noise.
@@ -350,11 +351,13 @@ export class Audio {
       const n = 1 + Math.floor(Math.random() * 10); // creepy1..creepy10
       if (this.clips['creepy' + n]) { this.play('creepy' + n, { gain: 0.3 }); return; }
     }
-    const pick = Math.floor(Math.random() * 5);
+    // NOTE: the synthesized "_distantFootsteps" one-shot was removed — disembodied
+    // footsteps with no on-screen source read as a weird, unplaceable noise (easily
+    // mistaken for monster footsteps), not atmosphere.
+    const pick = Math.floor(Math.random() * 4);
     if (pick === 0) this._distantThud();
     else if (pick === 1) this._creak();
-    else if (pick === 2) this._distantFootsteps();
-    else if (pick === 3) this._whisper();
+    else if (pick === 2) this._whisper();
     else this._distantBang();
   }
 
@@ -366,11 +369,6 @@ export class Audio {
   _creak() {
     this._tone({ freq: 220, slideTo: 178, dur: 0.6, type: 'sawtooth', gain: 0.05 });
     this._noiseBurst({ dur: 0.5, type: 'bandpass', freq: 820, q: 6, gain: 0.05 });
-  }
-  _distantFootsteps() {
-    for (let i = 0; i < 4; i++) {
-      this._noiseBurst({ dur: 0.08, type: 'lowpass', freq: 300, gain: 0.09 - i * 0.018, delay: i * 0.34 });
-    }
   }
   _whisper() {
     this._noiseBurst({ dur: 0.7, type: 'bandpass', freq: 1800, q: 3, gain: 0.05 });
