@@ -34,10 +34,10 @@ export function applyMood(env, dark) {
   if (dark) {
     ambient.intensity = 0.06; hemi.intensity = 0.05;
     scene.fog.color.setHex(0x05060a); scene.background.setHex(0x05060a);
-    scene.fog.near = 2; scene.fog.far = 15;
+    scene.fog.near = 2; scene.fog.far = 20; // dark: a touch farther so the bigger rooms read, still pitch-black beyond
   } else {
     ambient.intensity = 0.9; hemi.intensity = 0.85;
     scene.fog.color.setHex(0x5a5029); scene.background.setHex(0x5a5029);
-    scene.fog.near = 5; scene.fog.far = 22;
+    scene.fog.near = 5; scene.fog.far = 28; // see across a wide 20 m room; the far maze still fades into haze
   }
 }

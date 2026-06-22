@@ -981,12 +981,12 @@ function loadStage(n) {
     env.ambient.intensity = 1.0; env.hemi.intensity = 0.85;
     env.ambient.color.setHex(0xdcefe8); env.hemi.color.setHex(0xe6f6ff); env.hemi.groundColor.setHex(0x3a5a50);
     scene.fog.color.setHex(0x86c2b4); scene.background.setHex(0x86c2b4); // pale green-teal haze
-    scene.fog.near = 6; scene.fog.far = 26;
+    scene.fog.near = 6; scene.fog.far = 30; // wide poolrooms read open; far halls still fade
   } else if (def.theme === 'mixed') { // Sublevels: lit, multi-zone — a near-neutral wash so each zone's own colour reads (brick warm, pink, white)
     env.ambient.intensity = 0.9; env.hemi.intensity = 0.55;
     env.ambient.color.setHex(0xfff0e2); env.hemi.color.setHex(0xfff4ec); env.hemi.groundColor.setHex(0x4a4038);
     scene.fog.color.setHex(0x46413a); scene.background.setHex(0x46413a); // dim neutral haze so distant zones fade between sub-levels
-    scene.fog.near = 5; scene.fog.far = 22;
+    scene.fog.near = 5; scene.fog.far = 28;
   } else applyMood(env, !!def.dark);
 
   // Monsters: clear, re-point to the new level, set the stage's cap (none on the boss stage).

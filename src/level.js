@@ -9,7 +9,7 @@ import { addDecorations } from './decorations.js';
 
 const TILE = 2;        // metres per tile
 const WALL_H = 4.5;    // wall + ceiling height (enclosed, but tall enough for a double jump)
-const ROOM = 8;        // floor tiles across each room (16 m) — big, wide Level-0 halls
+const ROOM = 10;       // floor tiles across each room (20 m) — big, wide Level-0 halls
 const STEP = ROOM + 1; // room + 1 wall tile between rooms
 
 const randInt = (n) => Math.floor(Math.random() * n);
@@ -50,11 +50,12 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false, theme = 'def
   const T = THEMES[theme] || THEMES.default;
   const pool = T.pool;
   const mixed = theme === 'mixed'; // Level 3: per-zone mix of brick / pink / white looks
-  // Big, wide open rooms in a grid that grows with the stage (3x3 up to 5x5).
-  // Walls + pillars are instanced (one draw call each) and short fog hides far
-  // distance, so even the large grids stay smooth across 3 split-screen views.
-  const ROOMS_X = Math.max(3, Math.min(5, roomsX - 3));
-  const ROOMS_Z = Math.max(3, Math.min(5, roomsZ - 3));
+  // Big, wide open rooms in a grid that grows with the stage (4x4 up to 7x7) — a
+  // sprawling, get-lost-in-it floor. Walls/floor/ceiling/pillars are all instanced
+  // (a handful of draw calls regardless of size) and short fog hides the far maze,
+  // so even the largest grids stay smooth across split-screen views.
+  const ROOMS_X = Math.max(4, Math.min(7, roomsX - 2));
+  const ROOMS_Z = Math.max(4, Math.min(7, roomsZ - 2));
   const cols = ROOMS_X * STEP + 1;
   const rows = ROOMS_Z * STEP + 1;
   const grid = Array.from({ length: rows }, () => new Array(cols).fill(1)); // start solid
@@ -114,7 +115,7 @@ export function createLevel({ roomsX = 6, roomsZ = 6, dark = false, theme = 'def
   const exitI = roomOrigin(0, 0).i + 1, exitJ = roomOrigin(0, 0).j + 1;
   const spawnRoomX = Math.floor(ROOMS_X / 2), spawnRoomZ = Math.floor(ROOMS_Z / 2);
   const pillarOffs = [];
-  for (let a = 1; a < ROOM; a += 3) pillarOffs.push(a); // ROOM=8 → [1, 4, 7] (3×3 grid per room)
+  for (let a = 1; a < ROOM; a += 3) pillarOffs.push(a); // ROOM=10 → [1, 4, 7] (3×3 column grid, extra open floor toward the far wall)
   const pillarSet = new Set(); // freestanding-column tiles (j*cols+i) — round columns in the pool theme
   for (let rz = 0; rz < ROOMS_Z; rz++) {
     for (let rx = 0; rx < ROOMS_X; rx++) {
