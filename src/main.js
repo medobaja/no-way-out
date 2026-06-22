@@ -711,22 +711,20 @@ function activateMenu() {
   else if (a === 'quit') { window.close(); menuHintEl.textContent = 'Close the browser tab to quit.'; }
 }
 
-// ===== Full-screen cinematic video overlay (intro / outro). Plays with its OWN
-//       audio, covers everything, and is SKIPPABLE with any key, click, or controller
-//       button. Calls onDone() when it ends OR is skipped (also on a load error, so a
-//       missing/blocked video never hard-locks the game). =====
+// ===== Full-screen cinematic video overlay (intro / boss_reveal / boss_defeat /
+//       outro). Plays with its OWN audio and covers everything. NON-SKIPPABLE: all
+//       input is swallowed until the video ends on its own. SAFETY: if it errors, or
+//       overruns (its duration + 2 s, or a backstop before metadata loads), we
+//       auto-continue — the game can NEVER freeze on a black screen. =====
 let videoPlaying = false;
 function playVideo(url, onDone, overlayText) {
   videoPlaying = true;
   const vid = document.createElement('video');
   vid.src = url;
-  vid.autoplay = true; vid.playsInline = true; vid.controls = false;
+  vid.autoplay = true; vid.playsInline = true; vid.controls = false; vid.preload = 'auto';
   vid.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000;z-index:300;';
-  const hint = document.createElement('div');
-  hint.textContent = 'Press any key / button to skip';
-  hint.style.cssText = 'position:fixed;right:22px;bottom:16px;z-index:302;color:rgba(255,255,255,0.66);font:600 14px system-ui,sans-serif;text-shadow:0 1px 3px #000;pointer-events:none;';
   // Optional big line laid OVER the video (e.g. the boss's dying words, so it reads
-  // even if the spoken voice isn't clear). Removed with the video on end/skip.
+  // even if the spoken voice isn't clear). Removed with the video when it ends.
   let overlay = null;
   if (overlayText) {
     overlay = document.createElement('div');
@@ -734,33 +732,40 @@ function playVideo(url, onDone, overlayText) {
     overlay.style.cssText = 'position:fixed;left:0;right:0;top:15%;z-index:301;text-align:center;padding:0 6%;pointer-events:none;color:#f3e6c0;font:800 clamp(30px,6vw,68px) "Arial Black",Impact,system-ui;letter-spacing:3px;text-shadow:0 3px 18px #000,0 0 36px rgba(0,0,0,0.85);';
     document.body.appendChild(overlay);
   }
-  let done = false, padPoll = 0;
+  let done = false, safety = 0;
   const finish = () => {
     if (done) return; done = true; videoPlaying = false;
-    clearInterval(padPoll);
-    window.removeEventListener('keydown', onSkip, true);
-    window.removeEventListener('pointerdown', onSkip, true);
+    clearTimeout(safety);
+    window.removeEventListener('keydown', swallow, true);
+    window.removeEventListener('pointerdown', swallow, true);
+    window.removeEventListener('mousedown', swallow, true);
     try { vid.pause(); } catch (e) { /* ignore */ }
     vid.removeAttribute('src'); try { vid.load(); } catch (e) { /* ignore */ }
-    vid.remove(); hint.remove(); if (overlay) overlay.remove();
+    vid.remove(); if (overlay) overlay.remove();
     onDone();
   };
-  const onSkip = (e) => { if (e) { e.stopImmediatePropagation(); e.preventDefault(); } finish(); };
-  window.addEventListener('keydown', onSkip, true);    // capture → skips before any game/menu key handler
-  window.addEventListener('pointerdown', onSkip, true);
-  padPoll = setInterval(() => {                          // any controller button skips too
-    const pads = (navigator.getGamepads && navigator.getGamepads()) || [];
-    for (const pd of pads) { if (!pd) continue; for (const b of pd.buttons) if (b && b.pressed) { finish(); return; } }
-  }, 80);
+  // NON-SKIPPABLE: eat all keyboard/mouse input (capture phase) so nothing reaches the
+  // game AND nothing can cut the cutscene short. (Gamepad is ignored via the polls,
+  // which bail while videoPlaying.)
+  const swallow = (e) => { e.stopImmediatePropagation(); e.preventDefault(); };
+  window.addEventListener('keydown', swallow, true);
+  window.addEventListener('pointerdown', swallow, true);
+  window.addEventListener('mousedown', swallow, true);
+
   vid.addEventListener('ended', finish);
-  vid.addEventListener('error', () => { console.warn('[cutscene] load/decode error → continue:', url); finish(); }); // never freeze on a bad file
-  document.body.appendChild(vid); document.body.appendChild(hint);
-  // Play WITH sound. The intro is launched from the Start gesture so this is allowed;
-  // the others (boss_reveal/defeat, outro) fire from game events with no fresh gesture
-  // — and a gamepad press is not a user gesture — so autoplay-with-audio can be
-  // rejected (NotAllowedError). In that case the video must STILL appear: fall back to
-  // MUTED autoplay (always permitted) and unmute the instant it starts (the player has
-  // already interacted to get here). Never silently skip.
+  vid.addEventListener('error', () => { console.warn('[cutscene] load/decode error → continue:', url); finish(); });
+  // SAFETY backstop: continue even if 'ended' never fires (blocked/stuck playback).
+  // Before metadata: a fixed backstop. Once we know the duration: that + 2 s.
+  const arm = (ms) => { clearTimeout(safety); safety = setTimeout(() => { console.warn('[cutscene] overrun → continue:', url); finish(); }, ms); };
+  arm(15000); // pre-metadata backstop
+  vid.addEventListener('loadedmetadata', () => arm((isFinite(vid.duration) && vid.duration > 0 ? vid.duration + 2 : 15) * 1000));
+
+  document.body.appendChild(vid);
+  // Play WITH sound. Only the intro is launched from a real user gesture (the Start
+  // click); the others fire from game events with no fresh gesture — and a gamepad
+  // press is not a gesture — so autoplay-with-audio can be rejected (NotAllowedError).
+  // The video must STILL appear: fall back to MUTED autoplay (always permitted) and
+  // unmute the instant it starts (the player has already interacted to get here).
   console.log('[cutscene] play', url);
   const p = vid.play();
   if (p && typeof p.then === 'function') {
@@ -828,6 +833,7 @@ function pauseGame() {
 // Controller pause: the Options/Start button (index 9) toggles pause/resume during
 // actual play (not in menus or the win/boss cutscenes). Polled each frame.
 function pollPauseButton() {
+  if (videoPlaying) return; // cutscenes are non-skippable — ignore the controller too
   if (!started || game.inMenu || game.gameOver || outroPhase || bossCut) return;
   const pads = (navigator.getGamepads && navigator.getGamepads()) || [];
   const p0 = pads[0]; if (!p0) return;
@@ -898,7 +904,7 @@ function padEdge(pad, padIndex, btn) {
   return d && !was;
 }
 function pollMenuGamepad() {
-  if (screenState === null) return;
+  if (videoPlaying || screenState === null) return; // ignore the controller during cutscenes
   const pads = (navigator.getGamepads && navigator.getGamepads()) || [];
   const pad0 = pads[0] || null;
 
