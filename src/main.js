@@ -1147,66 +1147,38 @@ function finishBossDeath() {
   startOutro(); // straight into the win ending
 }
 
-// ===== Boss intro cutscene: a dramatic camera reveal of the boss while boss_intro
-//       plays, THEN he speaks a line in big text, THEN the fight starts + the boss
-//       music loops. The sim is frozen and input is locked throughout; we drive the
-//       boss's looming animation + a cinematic camera by hand. =====
+// ===== Boss reveal: when the boss arena loads, the boss_reveal.mp4 cinematic plays
+//       FULL-SCREEN (its OWN audio — roar / war-drums / wooden thud), skippable by any
+//       key or button (same playVideo overlay as the intro/outro). Only when it ends
+//       or is skipped does the actual fight begin: the boss turns loose, the health
+//       bar shows, and boss_music loops. No boss_intro.mp3 over the video — the video
+//       carries the reveal, then boss_music takes over (no doubled audio). =====
 const bossIntroEl = document.getElementById('bossintro');
-const biNameEl = bossIntroEl.querySelector('.bi-name');
-const biLineEl = bossIntroEl.querySelector('.bi-line');
-const BOSS_REVEAL = 5.5, BOSS_SPEAK = 3.0; // seconds
-const BOSS_LINES = ['YOU WILL DIE HERE.', 'THERE IS NO MORE ESCAPE.', 'THIS IS WHERE YOU ROT.'];
-let bossCutT = 0, bossCutLine = '';
 
 function startBossIntro() {
-  bossCut = 'reveal'; bossCutT = 0;
-  game.active = false; // freeze the player sim; we drive the boss + camera manually
-  audio.bossIntro();   // the "tung tung tung" reveal sting
-  bossCutLine = BOSS_LINES[Math.floor(Math.random() * BOSS_LINES.length)];
-  biNameEl.textContent = bossEntity.name;
-  biLineEl.textContent = ''; biLineEl.classList.remove('show');
-  bossIntroEl.style.opacity = '0';
-  bossIntroEl.classList.remove('hidden');
+  bossCut = 'reveal';     // keeps input + HUD locked while the reveal video plays
+  game.active = false;    // freeze the sim behind the video
+  bossIntroEl.classList.add('hidden'); // the video IS the reveal — no text overlay
   bossBarEl.classList.add('hidden');
+  audio.stopAmbience?.();  // silence the ambience bed so ONLY the video's audio plays
+  // The video carries the roar/tung-tung; do NOT play boss_intro.mp3 here.
+  playVideo('/videos/boss_reveal.mp4', beginBossFight);
 }
 
-function updateBossIntro(dt) {
-  if (!bossCut || !bossEntity) return;
-  bossCutT += dt;
-  bossEntity.update(dt, game.players); // looming animation (boss is invulnerable in 'intro')
-
-  // Cinematic camera: dolly in + rise toward the boss's face, with a slow sway.
-  const b = bossEntity.group.position;
-  const k = Math.min(1, bossCutT / (BOSS_REVEAL + BOSS_SPEAK));
-  const dist = 25 - 14 * k, height = 1.4 + 2.1 * k, sway = Math.sin(bossCutT * 0.32) * 3.5;
-  const cam = game.players[0] && game.players[0].camera;
-  if (cam) { cam.position.set(b.x + sway, height, b.z + dist); cam.lookAt(b.x, 4.4, b.z); }
-
-  bossIntroEl.style.opacity = Math.min(1, bossCutT / 0.8).toFixed(2); // fade the overlay in
-
-  if (bossCut === 'reveal' && bossCutT >= BOSS_REVEAL) { // he speaks
-    bossCut = 'speak';
-    biLineEl.textContent = bossCutLine;
-    void biLineEl.offsetWidth; biLineEl.classList.add('show');
-    audio.bossSpeak?.(); audio.sting?.();
-  }
-  if (bossCutT >= BOSS_REVEAL + BOSS_SPEAK) endBossIntro();
-}
-
-function endBossIntro() {
+function beginBossFight() {
   bossCut = null;
   bossIntroEl.classList.add('hidden');
-  // Put player 1 back at their spawn facing the boss (we hijacked their camera).
+  // Put player 1 at their spawn facing the boss (the video owned the screen meanwhile).
   const p0 = game.players[0];
   if (p0) { p0.yaw = 0; p0.pitch = 0; p0.camera.rotation.set(0, 0, 0); p0.camera.position.set(p0.spawnPos.x, 1.7, p0.spawnPos.z); p0.body.position.set(p0.spawnPos.x, 0, p0.spawnPos.z); }
   bossBarEl.classList.remove('hidden');
-  audio.bossMusic();        // loop the fight music for the WHOLE fight
-  bossEntity.beginFight();  // turn the boss loose
+  audio.bossMusic();        // the fight music loops (the reveal audio was the video's)
+  if (bossEntity) bossEntity.beginFight(); // turn the boss loose
   if (document.pointerLockElement === renderer.domElement) {
     game.active = true;     // pointer still held → straight into the fight
   } else {
-    // The pointer was released during the cutscene (e.g. the player hit Esc). Drop
-    // into the pause menu so they can Resume + re-lock — never a frozen, dead sim.
+    // Pointer not held (skipped by key, or natural end) → drop to the pause menu so
+    // the player can Resume + re-lock; never a frozen, dead sim.
     game.active = false;
     screenState = 'pause';
     menuVignetteEl.classList.add('hidden');
@@ -1380,7 +1352,7 @@ game.onFrame = (dt) => {
   pollPauseButton(); // controller Start (button 9) pauses/resumes during play
   if (outroPhase) updateOutro(dt); // win cutscene/credits (runs after the frame is rendered)
   if (bossCut === 'death') updateBossDeath(dt); // boss explode/dissolve → win
-  else if (bossCut) updateBossIntro(dt); // boss reveal cutscene (drives the boss + cinematic camera)
+  // (the boss reveal is the full-screen boss_reveal.mp4 video — it drives itself)
 
   // On the credits, a controller button also returns to the title (input stays
   // fully locked during the cutscene — handled by the guards above).
