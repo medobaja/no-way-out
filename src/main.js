@@ -741,7 +741,8 @@ function playVideo(url, onDone, overlayText) {
     window.removeEventListener('keydown', onSkip, true);
     window.removeEventListener('pointerdown', onSkip, true);
     try { vid.pause(); } catch (e) { /* ignore */ }
-    vid.removeAttribute('src'); vid.remove(); hint.remove(); if (overlay) overlay.remove();
+    vid.removeAttribute('src'); try { vid.load(); } catch (e) { /* ignore */ }
+    vid.remove(); hint.remove(); if (overlay) overlay.remove();
     onDone();
   };
   const onSkip = (e) => { if (e) { e.stopImmediatePropagation(); e.preventDefault(); } finish(); };
@@ -752,10 +753,24 @@ function playVideo(url, onDone, overlayText) {
     for (const pd of pads) { if (!pd) continue; for (const b of pd.buttons) if (b && b.pressed) { finish(); return; } }
   }, 80);
   vid.addEventListener('ended', finish);
-  vid.addEventListener('error', finish);                // don't get stuck if the file can't play
+  vid.addEventListener('error', () => { console.warn('[cutscene] load/decode error → continue:', url); finish(); }); // never freeze on a bad file
   document.body.appendChild(vid); document.body.appendChild(hint);
-  const pr = vid.play();
-  if (pr && pr.catch) pr.catch(() => { /* autoplay blocked → a key/click still skips into the game */ });
+  // Play WITH sound. The intro is launched from the Start gesture so this is allowed;
+  // the others (boss_reveal/defeat, outro) fire from game events with no fresh gesture
+  // — and a gamepad press is not a user gesture — so autoplay-with-audio can be
+  // rejected (NotAllowedError). In that case the video must STILL appear: fall back to
+  // MUTED autoplay (always permitted) and unmute the instant it starts (the player has
+  // already interacted to get here). Never silently skip.
+  console.log('[cutscene] play', url);
+  const p = vid.play();
+  if (p && typeof p.then === 'function') {
+    p.catch((err) => {
+      console.warn('[cutscene] autoplay blocked (' + (err && err.name) + ') → muted fallback:', url);
+      vid.muted = true;
+      vid.addEventListener('playing', () => { vid.muted = false; }, { once: true }); // unmute once it's rolling
+      vid.play().catch((e2) => console.warn('[cutscene] muted play also blocked:', url, e2 && e2.name));
+    });
+  }
 }
 
 function beginGame() {
