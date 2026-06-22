@@ -752,28 +752,38 @@ function playVideo(url, onDone, overlayText) {
   window.addEventListener('pointerdown', swallow, true);
   window.addEventListener('mousedown', swallow, true);
 
-  vid.addEventListener('ended', finish);
-  vid.addEventListener('error', () => { console.warn('[cutscene] load/decode error → continue:', url); finish(); });
+  vid.addEventListener('ended', () => { console.log('[cutscene] ended:', url); finish(); });
+  vid.addEventListener('error', () => { console.warn('[cutscene] load/decode error → continue:', url, vid.error && vid.error.code); finish(); });
   // SAFETY backstop: continue even if 'ended' never fires (blocked/stuck playback).
   // Before metadata: a fixed backstop. Once we know the duration: that + 2 s.
   const arm = (ms) => { clearTimeout(safety); safety = setTimeout(() => { console.warn('[cutscene] overrun → continue:', url); finish(); }, ms); };
   arm(15000); // pre-metadata backstop
-  vid.addEventListener('loadedmetadata', () => arm((isFinite(vid.duration) && vid.duration > 0 ? vid.duration + 2 : 15) * 1000));
+  vid.addEventListener('loadedmetadata', () => { console.log('[cutscene] metadata:', url, 'dur=' + (vid.duration || 0).toFixed(1) + 's'); arm((isFinite(vid.duration) && vid.duration > 0 ? vid.duration + 2 : 15) * 1000); });
 
   document.body.appendChild(vid);
-  // Play WITH sound. Only the intro is launched from a real user gesture (the Start
-  // click); the others fire from game events with no fresh gesture — and a gamepad
-  // press is not a gesture — so autoplay-with-audio can be rejected (NotAllowedError).
-  // The video must STILL appear: fall back to MUTED autoplay (always permitted) and
-  // unmute the instant it starts (the player has already interacted to get here).
-  console.log('[cutscene] play', url);
+  // Get it PLAYING and VISIBLE, robustly. Only the intro fires from a real user
+  // gesture (Start click); the others fire from game events with no fresh gesture —
+  // and a gamepad press is NOT a gesture — so autoplay-WITH-AUDIO can be rejected
+  // (NotAllowedError). The video must still appear, so on rejection we fall back to
+  // MUTED autoplay (always permitted). CRITICAL: only unmute if the page has user
+  // activation — unmuting an autoplaying video with NO activation PAUSES it (which
+  // looks like "not playing") — and if an unmute does pause it, revert to muted so it
+  // keeps rolling. Net: the video ALWAYS plays (with sound when allowed, else muted)
+  // and never freezes or silently skips.
+  const hasGesture = () => !navigator.userActivation || navigator.userActivation.hasBeenActive;
+  console.log('[cutscene] play:', url, '(hasActivation=' + hasGesture() + ')');
   const p = vid.play();
   if (p && typeof p.then === 'function') {
-    p.catch((err) => {
-      console.warn('[cutscene] autoplay blocked (' + (err && err.name) + ') → muted fallback:', url);
+    p.then(() => console.log('[cutscene] playing with sound:', url)).catch((err) => {
+      console.warn('[cutscene] sound play rejected (' + (err && err.name) + ') → muted:', url);
       vid.muted = true;
-      vid.addEventListener('playing', () => { vid.muted = false; }, { once: true }); // unmute once it's rolling
-      vid.play().catch((e2) => console.warn('[cutscene] muted play also blocked:', url, e2 && e2.name));
+      vid.play().then(() => {
+        console.log('[cutscene] playing muted:', url);
+        if (hasGesture()) {                 // safe to bring sound back
+          vid.muted = false;
+          setTimeout(() => { if (!done && vid.paused) { console.warn('[cutscene] unmute paused it → staying muted:', url); vid.muted = true; vid.play().catch(() => {}); } }, 80);
+        }
+      }).catch((e2) => console.warn('[cutscene] muted play also failed:', url, e2 && e2.name));
     });
   }
 }
