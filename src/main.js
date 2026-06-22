@@ -1149,7 +1149,7 @@ const outroWhiteEl  = outroEl.querySelector('.outro-white');
 const outroTitleEl  = outroEl.querySelector('.outro-title');
 const outroStoryEl  = outroEl.querySelector('.outro-story');
 const crShotsEl     = outroEl.querySelector('.cr-shots');
-const CUTSCENE_DUR  = 8.0;  // cutscene length; the ~18.7s ending song carries on under the credits
+const CUTSCENE_DUR  = 16.0; // ends on the ending song's climax/drop (~16s); the 18.68s song's final swell carries into the credits
 let outroPhase = null;      // null | 'cutscene' | 'credits'
 let outroT = 0;
 const _outroFwd = new THREE.Vector3();
@@ -1225,12 +1225,15 @@ function updateOutro(dt) {
   outroT += dt;
   const cam = game.players[0] && game.players[0].camera; // gentle dolly forward + slight rise
   if (cam) { cam.getWorldDirection(_outroFwd); cam.position.addScaledVector(_outroFwd, 0.3 * dt); cam.position.y += 0.05 * dt; }
-  // Fades timed to the ending song: dark in, "YOU ESCAPED", story, then white out
-  // by ~7.8s, rolling into the credits at 8s (the song plays on under the credits).
-  outroDarkEl.style.opacity  = (0.82 * fade01(outroT, 0.0, 1.6)).toFixed(3);
-  outroTitleEl.style.opacity = fade01(outroT, 0.8, 2.2).toFixed(3);
-  outroStoryEl.style.opacity = fade01(outroT, 2.6, 4.4).toFixed(3);
-  outroWhiteEl.style.opacity = fade01(outroT, 6.2, 7.8).toFixed(3);
+  // Fades are choreographed to the 18.68s ending song (game_finish.mp3): it enters
+  // at ~0.4s, holds a steady body, then DROPS into its climax at ~15s and peaks at
+  // ~16s. So: darken + reveal "YOU ESCAPED" as the music enters, hold the title +
+  // story through the body, then white out on the build and slam into the credits
+  // exactly on the drop/peak (~16s) — the visual climax lands on the musical one.
+  outroDarkEl.style.opacity  = (0.82 * fade01(outroT, 0.3, 2.2)).toFixed(3);
+  outroTitleEl.style.opacity = fade01(outroT, 1.2, 3.0).toFixed(3);
+  outroStoryEl.style.opacity = fade01(outroT, 4.0, 6.0).toFixed(3);
+  outroWhiteEl.style.opacity = fade01(outroT, 14.6, 15.9).toFixed(3);
   if (outroT >= CUTSCENE_DUR) showOutroCredits();
 }
 
