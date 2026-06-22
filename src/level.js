@@ -18,6 +18,7 @@ const randInt = (n) => Math.floor(Math.random() * n);
 // wall photo crisp at the grazing angles you get across split-screen views.
 let _maxAniso = 8;
 export function setMaxAnisotropy(n) { _maxAniso = Math.max(1, n | 0); }
+export function getMaxAnisotropy() { return _maxAniso; } // shared with characters.js (hazmat suit photo)
 
 // Per-stage surface theme. 'default' = the yellow Level-0 look; 'pool' = the
 // cream-tiled "Poolrooms" with round columns + shallow green water. Texture
@@ -26,8 +27,8 @@ const THEMES = {
   default: { wall: loadYellowWallTexture, floor: loadCarpetTexture, ceil: loadCeilingTexture,
              panelLit: 0xfff4d6, wallRough: 1, floorRough: 1, ceilRough: 1, pool: false,
              floorRep: 0.5, ceilRep: 0.8 }, // carpet ~4 m / ceiling tiles ~0.6 m per image (tuned)
-  pool:    { wall: loadPoolWallTexture, column: makePoolWallTexture, floor: makePoolFloorTexture, ceil: makePoolCeilingTexture,
-             panelLit: 0xeaf6ff, wallRough: 0.55, floorRough: 0.5, ceilRough: 0.7, pool: true }, // photo tiles on the box walls; columns keep the procedural texture
+  pool:    { wall: loadPoolWallTexture, column: makePoolWallTexture, floor: loadPoolFloorTexture, ceil: makePoolCeilingTexture,
+             panelLit: 0xeaf6ff, wallRough: 0.55, floorRough: 0.5, ceilRough: 0.7, pool: true, floorRep: 0.7 }, // photo tiles on the box walls + mosaic photo floor (~2.85 m/image); columns keep the procedural texture
 };
 
 // Sub-level "zones" for the MIXED theme (Level 3). Different rooms of the one maze
@@ -37,11 +38,11 @@ const THEMES = {
 // bright clean tile tunnel.
 const MIXED_ORDER = ['brick', 'pink', 'white'];
 const ZONES = {
-  brick: { wall: makeBrickWallTexture, floor: makeBrickFloorTexture, ceil: makeBrickCeilingTexture,
+  brick: { wall: loadBrickWallTexture, floor: makeBrickFloorTexture, ceil: makeBrickCeilingTexture,
            wallRough: 0.9, floorRough: 0.95, ceilRough: 1, panelLit: 0xffae5a, litChance: 0.55 },
-  pink:  { wall: makePinkWallTexture,  floor: makePinkFloorTexture,  ceil: makePinkCeilingTexture,
+  pink:  { wall: loadPinkWallTexture,  floor: makePinkFloorTexture,  ceil: makePinkCeilingTexture,
            wallRough: 0.6, floorRough: 0.5, ceilRough: 0.8, panelLit: 0xffd2dc, litChance: 0.85 },
-  white: { wall: makeWhiteWallTexture, floor: makeWhiteFloorTexture, ceil: makeWhiteCeilingTexture,
+  white: { wall: loadWhiteWallTexture, floor: makeWhiteFloorTexture, ceil: makeWhiteCeilingTexture,
            wallRough: 0.55, floorRough: 0.5, ceilRough: 0.7, panelLit: 0xffffff, litChance: 0.95 },
 };
 
@@ -613,6 +614,15 @@ function loadCeilingTexture() { return loadTexture('/textures/ceiling_tiles.jpg'
 // (both are multiples of 1/8) so there's no stretch or mid-tile seam. POOL WALLS
 // only — the pool floor/columns/water keep their own procedural textures.
 function loadPoolWallTexture() { return loadTexture('/textures/pool_wall.jpg', 0.5, 1.125); }
+// Pale-cyan pool mosaic FLOOR photo (Level 2). Repeat is set by the build from the
+// floor plane size (cols × rows tiles), so it passes no repeat here.
+function loadPoolFloorTexture() { return loadTexture('/textures/pool_floor.jpg'); }
+// Level 3 zone WALL photos. Each wall box face is 2 m × 4.5 m; keeping repeatY/repeatX
+// = 2.25 maps the square photo as an undistorted square area (same trick as the
+// yellow wall), with the repeat tuned so each tile/brick reads at a natural size.
+function loadBrickWallTexture() { return loadTexture('/textures/brick.jpg', 0.8, 1.8); }       // ~2.5 m image → ~0.2 m bricks
+function loadPinkWallTexture()  { return loadTexture('/textures/pink_tile.jpg', 0.5, 1.125); } // ~4 m image → ~0.5 m tiles
+function loadWhiteWallTexture() { return loadTexture('/textures/white_tile.jpg', 1, 2.25); }   // ~2 m image → ~0.2 m tiles
 
 // Procedural fallback (also used historically): mono-yellow damp wallpaper — faint
 // vertical banding, a subtle arch motif, grime blotches, and a darker baseboard.

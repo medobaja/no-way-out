@@ -5,6 +5,25 @@
 //
 // All placeholders — swappable for real rigged models later.
 import * as THREE from 'three';
+import { getMaxAnisotropy } from './level.js';
+
+// Quilted hazmat-suit fabric photo, shared by every character (cached + reused like
+// the level's wall photos: sRGB, RepeatWrapping, mipmaps, max anisotropy). It is the
+// suit material's `map`, so the final colour = fabric × the player's chosen colour
+// (MeshStandardMaterial multiplies them) — the quilting detail shows while each
+// player keeps their own suit colour.
+let _hazmatTex = null;
+function hazmatSuitTexture() {
+  if (_hazmatTex) return _hazmatTex;
+  const t = new THREE.TextureLoader().load('/textures/hazmat.jpg');
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1, 1.5);                 // quilt reads at a natural panel scale on the suit
+  t.anisotropy = getMaxAnisotropy();
+  t.generateMipmaps = true;
+  _hazmatTex = t;
+  return t;
+}
 
 export const CHARACTER_PRESETS = [
   { key: 'detective', name: 'Detective', blurb: 'Calm, observant' },
@@ -46,7 +65,7 @@ export function buildCharacter({ preset = 'survivor', variant = 'male', color = 
   const headY = torsoTop + 0.2;   // ~1.62
 
   // Shared materials (a handful per character, reused across its meshes).
-  const suitMat = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+  const suitMat = new THREE.MeshStandardMaterial({ color, roughness: 0.7, map: hazmatSuitTexture() });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x191a1f, roughness: 0.85 }); // boots/gloves/straps
   const maskMat = new THREE.MeshStandardMaterial({ color: 0x232429, roughness: 0.5, metalness: 0.12 });
   const lensMat = new THREE.MeshStandardMaterial({ color: 0x0b0d11, roughness: 0.2, metalness: 0.18 });
