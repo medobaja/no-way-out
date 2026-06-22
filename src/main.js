@@ -71,7 +71,7 @@ window.addEventListener('pointerdown', unlockAudio);
 const hittables = [...level.solids];                 // walls/floor/ceiling block shots
 const effects = new Effects(scene);
 const ammo = new AmmoManager({ scene, audio });      // restock crates + monster drops
-const monsters = new MonsterManager({ scene, level, hittables, effects, audio, onDamage: registerDamage, onKill: dropAmmoFor });
+const monsters = new MonsterManager({ scene, level, hittables, effects, audio, onDamage: registerDamage, onKill: dropLootFor });
 monsters.maxActive = STAGES[0].monsters;
 const medkits = new MedkitManager({ scene, audio });
 medkits.spawn([level.randomFloorPoint(), level.randomFloorPoint(), level.randomFloorPoint()]);
@@ -80,20 +80,25 @@ const interactables = new Interactables(audio);
 interactables.set(level.interactables);
 game.world = { effects, monsters, medkits, ammo, interactables, combat: { raycaster: new THREE.Raycaster(), hittables, effects, audio, onHit: registerDamage } };
 
-// A killed monster may drop an ammo crate. Tougher/rarer kinds drop more often
-// and a bit more (frequent crawlers drop least), so supply scales with the fight
-// — you're never starved during the Level-4 swarm. The boss never drops (it's
-// excluded in monsters.js; the boss arena is stocked with respawning crates).
-const AMMO_DROP = {
-  crawler: { chance: 0.40, amounts: { pistol: 8,  rifle: 26 } },
-  wanderer:{ chance: 0.62, amounts: { pistol: 12, rifle: 40 } },
-  stalker: { chance: 0.70, amounts: { pistol: 14, rifle: 46 } },
-  mimic:   { chance: 0.70, amounts: { pistol: 14, rifle: 46 } },
-  corpse:  { chance: 0.70, amounts: { pistol: 14, rifle: 46 } },
+// A killed monster may drop LOOT: usually ammo, sometimes a HEALTH pickup INSTEAD
+// (heals + plays heal.mp3). Per kind: `chance` that anything drops at all, and
+// `health` = the share of those drops that are health (the rest are ammo). Tougher/
+// rarer kinds drop more often (frequent crawlers drop least), so supply scales with
+// the fight and you get a steady mix of ammo + the occasional heal. The boss never
+// drops (excluded in monsters.js; the arena is stocked with respawning crates).
+const LOOT_DROP = {
+  crawler: { chance: 0.46, health: 0.30, ammo: { pistol: 8,  rifle: 26 } },
+  wanderer:{ chance: 0.66, health: 0.32, ammo: { pistol: 12, rifle: 40 } },
+  stalker: { chance: 0.72, health: 0.35, ammo: { pistol: 14, rifle: 46 } },
+  mimic:   { chance: 0.72, health: 0.35, ammo: { pistol: 14, rifle: 46 } },
+  corpse:  { chance: 0.72, health: 0.35, ammo: { pistol: 14, rifle: 46 } },
 };
-function dropAmmoFor(m) {
-  const d = AMMO_DROP[m.kind] || AMMO_DROP.wanderer;
-  ammo.dropAt({ x: m.group.position.x, z: m.group.position.z }, d.chance, d.amounts);
+function dropLootFor(m) {
+  const d = LOOT_DROP[m.kind] || LOOT_DROP.wanderer;
+  if (Math.random() > d.chance) return; // nothing this kill
+  const pos = { x: m.group.position.x, z: m.group.position.z };
+  if (Math.random() < d.health) medkits.dropAt(pos);  // a health pickup (heal.mp3 + HP)
+  else ammo.dropAt(pos, 1, d.ammo);                   // else ammo (the drop roll already passed → chance 1)
 }
 
 // Lay out a stage's RESPAWNING ammo crates. The boss arena has NO kill-drops, so
