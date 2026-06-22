@@ -59,12 +59,13 @@ export function addDecorations(ctx) {
   // --- Framed paintings — MANY, at eye level, spread WIDELY across the maze. We
   // pick spread-out wall faces FIRST and remove them from the pool, so the rest of
   // the set-dressing fills in AROUND them and the gallery never clusters. ---
-  const nPaint = Math.min(16, Math.max(8, Math.round(area / 70)));
+  // LOTS — as many as run smoothly (each is a shared image texture, so it stays light).
+  const nPaint = Math.min(26, Math.max(14, Math.round(area / 52)));
   const picks = shuffle(PAINTINGS.slice());
   const faceCenter = (f) => ({ x: (f.i + 0.5 + f.dx * 0.5) * TILE, z: (f.j + 0.5 + f.dz * 0.5) * TILE });
   const hung = [];
   for (let pass = 0; pass < 2 && hung.length < nPaint; pass++) {
-    const minD = pass === 0 ? 7.5 : 0; // pass 1 spreads them out; pass 2 fills any shortfall
+    const minD = pass === 0 ? 6 : 0; // pass 1 spreads them out; pass 2 fills any shortfall
     for (let k = 0; k < faces.length && hung.length < nPaint; k++) {
       const ctr = faceCenter(faces[k]);
       if (minD && hung.some((q) => Math.hypot(q.x - ctr.x, q.z - ctr.z) < minD)) continue;
