@@ -812,7 +812,15 @@ function enterLevel1() {
   game.setPlayers(buildPlayers(lobbyCount));
   loadStage(0);
   updateOverlays(lobbyCount);
-  input.lockMouse();
+  // Go LIVE directly. game.active is normally flipped on by the pointerlock-change
+  // handler — but the intro video ends with NO user gesture, so requestPointerLock is
+  // rejected and that handler never fires, which left the sim frozen on a black screen
+  // ("Level 1 never starts"). Start the sim ourselves (same as resumeGame and the
+  // controller path); the keyboard+mouse player just clicks the view to capture the
+  // mouse for look + shooting (that click is the gesture).
+  game.active = true;
+  screenState = null;
+  input.lockMouse(); // best-effort; a no-op without a fresh gesture
 }
 
 function activatePause() {
@@ -902,6 +910,17 @@ document.addEventListener('pointerlockchange', () => {
     screens.pause.classList.remove('hidden');
     pauseSel = 0; renderPauseSel();
   }
+});
+
+// Click-to-(re)capture the mouse during active play. A cutscene video ends with NO
+// user gesture, so the game now goes live UNLOCKED — fully playable on a controller,
+// and on keyboard via WASD + arrow-look. The mouse player just clicks their view to
+// grab the mouse for mouse-look + shooting (the click itself is the gesture). No-op if
+// already locked, in a menu/cutscene, or not in play.
+renderer.domElement.addEventListener('mousedown', () => {
+  if (!started || game.inMenu || game.gameOver || outroPhase || bossCut || videoPlaying) return;
+  if (screenState !== null) return;
+  if (!document.pointerLockElement) input.lockMouse();
 });
 
 // Gamepad menu navigation (polled each frame while in a menu state).
@@ -1156,17 +1175,14 @@ function beginBossFight() {
   bossBarEl.classList.remove('hidden');
   audio.bossMusic();        // the fight music loops (the reveal audio was the video's)
   if (bossEntity) bossEntity.beginFight(); // turn the boss loose
-  if (document.pointerLockElement === renderer.domElement) {
-    game.active = true;     // pointer still held → straight into the fight
-  } else {
-    // Pointer not held (skipped by key, or natural end) → drop to the pause menu so
-    // the player can Resume + re-lock; never a frozen, dead sim.
-    game.active = false;
-    screenState = 'pause';
-    menuVignetteEl.classList.add('hidden');
-    screens.pause.classList.remove('hidden');
-    pauseSel = 0; renderPauseSel();
-  }
+  // Straight into the fight. Like the intro handoff, the reveal video can end with no
+  // fresh gesture, so don't depend on pointer lock to un-freeze the sim — start it
+  // directly (controller plays as-is; the mouse player clicks their view to re-capture
+  // the mouse). Previously this dropped to the pause menu whenever the pointer wasn't
+  // held, which was jarring mid-reveal and froze the boss behind a menu.
+  game.active = true;
+  screenState = null;
+  input.lockMouse(); // best-effort; a no-op without a fresh gesture
 }
 
 // ===== Win ending: a short cutscene that fades to white, then a credits screen =====
