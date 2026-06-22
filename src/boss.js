@@ -141,7 +141,11 @@ export class Boss {
       nail.position.set(Math.cos(ang) * 0.26, y, Math.sin(ang) * 0.26);
       nail.rotation.z = Math.PI / 2; nail.rotation.y = -ang; bat.add(nail);
     }
-    bat.position.set(grip.x, grip.y + 1.5, grip.z); bat.rotation.set(-0.5, 0, -0.25); // cocked over the shoulder
+    // Held in the hands (at the grip) and angled head-DOWN and forward, so the whole
+    // club hangs below the face instead of clipping into his head. (Was anchored 1.5 m
+    // above the grip — right at eye/mouth height.) At rest the knob sits by the hands
+    // (~y2.9) and the spiked head rests low and forward (~y0.7), well clear of the head.
+    bat.position.set(0.3, -1.7, -1.9); bat.rotation.set(-2.4, 0, 0);
     this.armRig.add(bat);
 
     // Invisible full-height hit collider (raycastable while .visible=false → no draw
