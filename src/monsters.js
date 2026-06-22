@@ -354,6 +354,21 @@ export class MonsterManager {
     this.corpseSpawned = false;
   }
 
+  // Clear every monster EXCEPT the boss (used at the boss's death so the arena is
+  // clean for his death cutscene while his body stays on screen to be animated).
+  clearAdds() {
+    for (let i = this.monsters.length - 1; i >= 0; i--) {
+      const m = this.monsters[i];
+      if (m.kind === 'boss') continue;
+      const k = this.ctx.hittables.indexOf(m.hitMesh);
+      if (k >= 0) this.ctx.hittables.splice(k, 1);
+      this.ctx.scene.remove(m.group);
+      if (m.fx) { this.ctx.scene.remove(m.fx); disposeGroup(m.fx); }
+      if (m.kind !== 'mimic') disposeGroup(m.group);
+      this.monsters.splice(i, 1);
+    }
+  }
+
   spawn(typeKey, position) {
     if (this.monsters.length >= this.maxActive) return;
     this.monsters.push(new Monster(typeKey, this.ctx, position));

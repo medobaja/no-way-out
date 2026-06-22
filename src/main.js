@@ -984,11 +984,11 @@ function setupBoss() {
 }
 
 function onBossDefeated() {
-  bossEntity = null;
+  // Don't tear the boss down yet — play his death throes first, THEN the win.
   bossBarEl.classList.add('hidden');
   audio.stopBossMusic();
-  monsters.reset(); // clear any summoned adds so the win shot is a clean arena
-  startOutro(); // beating the boss wins the game
+  monsters.clearAdds();  // clear the summoned horde, but KEEP the boss body on screen
+  startBossDeath();      // flare → EXPLODE into embers + ash → startOutro()
 }
 
 function updateBossBar() {
@@ -998,6 +998,78 @@ function updateBossBar() {
   } else {
     bossBarEl.classList.add('hidden');
   }
+}
+
+// ===== Boss DEATH cutscene: on defeat he flares white-hot, then EXPLODES into
+//       glowing embers + ash with a flash and a deep boom, camera locked on him.
+//       The sim is frozen; we drive his body + a cinematic camera by hand, then
+//       hand off to the win ending. bossCut === 'death' routes here. =====
+const bossFlashEl = document.createElement('div');
+bossFlashEl.style.cssText = 'position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:50;';
+document.body.appendChild(bossFlashEl);
+const BOSS_DEATH_DUR = 2.9, BOSS_BOOM_AT = 0.55; // seconds: wind-up, then boom+dissolve
+let bossDeathT = 0, bossDeathBoomed = false, bossEmberT = 0, _bossDeathPos = null;
+
+function startBossDeath() {
+  bossCut = 'death'; bossDeathT = 0; bossDeathBoomed = false; bossEmberT = 0;
+  game.active = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  _bossDeathPos = bossEntity.group.position.clone();
+  audio.bossCharge();          // rising whine into the boom
+  bossFlashEl.style.opacity = '0';
+  bossBarEl.classList.add('hidden');
+}
+
+function updateBossDeath(dt) {
+  if (!bossEntity) return;
+  bossDeathT += dt;
+  const b = bossEntity.group, c = _bossDeathPos, t = bossDeathT;
+
+  if (t < BOSS_BOOM_AT) {
+    // Wind-up: tremble + flare white-hot, swelling slightly.
+    const k = t / BOSS_BOOM_AT;
+    b.position.set(c.x + (Math.random() - 0.5) * 0.12 * k, c.y + (Math.random() - 0.5) * 0.1 * k, c.z + (Math.random() - 0.5) * 0.12 * k);
+    b.scale.setScalar(1 + k * 0.25);
+    if (bossEntity.wood) bossEntity.wood.emissiveIntensity = 1.1 + k * 6;
+    if (bossEntity._eyeMat) bossEntity._eyeMat.emissiveIntensity = 3 + k * 8;
+  } else {
+    if (!bossDeathBoomed) { // the BOOM — flash, sound, a big ember burst; the body bursts apart
+      bossDeathBoomed = true;
+      audio.bossBoom();
+      bossFlashEl.style.opacity = '0.92';
+      effects.embers(c.clone().setY(2.6), 70, 2.4); // big burst (kept light for split-screen)
+    }
+    // Dissolve: shrink + sink + topple while pouring embers.
+    const d = Math.min(1, (t - BOSS_BOOM_AT) / (BOSS_DEATH_DUR - BOSS_BOOM_AT - 0.4));
+    b.scale.setScalar(Math.max(0.001, 1.25 * (1 - d)));
+    b.position.set(c.x, c.y - d * 1.2, c.z);
+    b.rotation.z = d * 0.5;
+    if (bossEntity.wood) bossEntity.wood.emissiveIntensity = 7 * (1 - d);
+    if (d < 1) { bossEmberT -= dt; if (bossEmberT <= 0) { effects.embers(c.clone().setY(0.6 + (1 - d) * 3), 8, 1.8); bossEmberT = 0.12; } }
+    bossFlashEl.style.opacity = String(Math.max(0, 0.92 - (t - BOSS_BOOM_AT) * 2.6));
+  }
+
+  // Cinematic camera: low, in front of his face; slow push-in, shakes on the boom.
+  const cam = game.players[0] && game.players[0].camera;
+  if (cam) {
+    const push = Math.min(1, t / BOSS_DEATH_DUR);
+    let sx = 0, sy = 0; const sinceBoom = t - BOSS_BOOM_AT;
+    if (bossDeathBoomed && sinceBoom < 0.5) { const a = (0.5 - sinceBoom) * 0.6; sx = (Math.random() - 0.5) * a; sy = (Math.random() - 0.5) * a; }
+    cam.position.set(c.x + 1.5 + sx, 2.6 + push * 1.2 + sy, c.z + 11 - push * 3);
+    cam.lookAt(c.x, 3.4 - push * 1.6, c.z);
+  }
+
+  if (t >= BOSS_DEATH_DUR) finishBossDeath();
+}
+
+function finishBossDeath() {
+  bossFlashEl.style.opacity = '0';
+  const b = bossEntity;
+  monsters.monsters = monsters.monsters.filter((m) => m !== b); // drop the boss ref → no double-dispose
+  if (b) b.disposeNow();
+  bossEntity = null;
+  bossCut = null;
+  startOutro(); // straight into the win ending
 }
 
 // ===== Boss intro cutscene: a dramatic camera reveal of the boss while boss_intro
@@ -1229,7 +1301,8 @@ game.onFrame = (dt) => {
   pollMenuGamepad();
   pollPauseButton(); // controller Start (button 9) pauses/resumes during play
   if (outroPhase) updateOutro(dt); // win cutscene/credits (runs after the frame is rendered)
-  if (bossCut) updateBossIntro(dt); // boss reveal cutscene (drives the boss + cinematic camera)
+  if (bossCut === 'death') updateBossDeath(dt); // boss explode/dissolve → win
+  else if (bossCut) updateBossIntro(dt); // boss reveal cutscene (drives the boss + cinematic camera)
 
   // On the credits, a controller button also returns to the title (input stays
   // fully locked during the cutscene — handled by the guards above).

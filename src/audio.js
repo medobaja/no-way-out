@@ -90,6 +90,18 @@ export class Audio {
     this._noiseBurst({ dur: 0.6, type: 'lowpass', freq: 280, gain: 0.2 });
     this.growl();
   }
+  // A rising whine that "charges up" right before the boss bursts apart.
+  bossCharge() {
+    this._tone({ freq: 60, slideTo: 520, dur: 0.5, type: 'sawtooth', gain: 0.16 });
+    this._noiseBurst({ dur: 0.5, type: 'bandpass', freq: 900, q: 0.8, gain: 0.12 });
+  }
+  // A deep explosive BOOM for the boss's death — low body + a sharp crack on top.
+  bossBoom() {
+    this._tone({ freq: 120, slideTo: 30, dur: 1.2, type: 'sine', gain: 0.5 });
+    this._tone({ freq: 76, slideTo: 26, dur: 1.4, type: 'sawtooth', gain: 0.26 });
+    this._noiseBurst({ dur: 1.0, type: 'lowpass', freq: 260, q: 0.7, gain: 0.55 });
+    this._noiseBurst({ dur: 0.2, type: 'highpass', freq: 1800, gain: 0.16 });
+  }
   gameStart()      { this.play('game_start', { gain: 0.55 }); }
   killSmall()      { this.play('kill_small', { gain: 0.5 }); }
   playerDeath()    { this.play('death', { gain: 0.6 }); }

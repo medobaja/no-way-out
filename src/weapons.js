@@ -86,6 +86,27 @@ export class Effects {
     }
   }
 
+  // Glowing ember + ash burst — the boss's death throes. Embers glow and arc up
+  // (additive), ash drifts down and settles. `n` scales the burst; spread sets the
+  // spawn radius. Reuses the aged-item pool so it cleans itself up.
+  embers(point, n = 60, spread = 1.8) {
+    for (let i = 0; i < n; i++) {
+      const ash = i % 3 === 0;
+      const material = new THREE.SpriteMaterial({
+        map: this._tex,
+        color: ash ? 0x3b332c : (Math.random() < 0.5 ? 0xff7a1e : 0xffd35a),
+        transparent: true, depthWrite: false,
+        blending: ash ? THREE.NormalBlending : THREE.AdditiveBlending,
+      });
+      const sprite = new THREE.Sprite(material);
+      sprite.position.copy(point).add(new THREE.Vector3((Math.random() - 0.5) * spread, Math.random() * 4, (Math.random() - 0.5) * spread));
+      sprite.scale.setScalar(ash ? 0.1 + Math.random() * 0.12 : 0.16 + Math.random() * 0.22);
+      this.scene.add(sprite);
+      const vel = new THREE.Vector3((Math.random() - 0.5) * 4, ash ? Math.random() * 0.8 : Math.random() * 3.4 + 1.4, (Math.random() - 0.5) * 4);
+      this.items.push({ obj: sprite, age: 0, life: (ash ? 1.7 : 1.0) + Math.random() * 0.9, kind: ash ? 'ash' : 'ember', vel, flick: Math.random() * 6.28 });
+    }
+  }
+
   tracer(from, to, opts = {}) {
     const { color = 0xfff0b0, laser = false } = opts;
     if (laser) {
@@ -137,6 +158,14 @@ export class Effects {
         it.obj.position.addScaledVector(it.dir, d);
         it.traveled += d;
         it.obj.material.opacity = 0.95;           // stay bright; it vanishes at life end
+      } else if (it.kind === 'ember') {           // boss death: rises, glows, flickers
+        it.vel.y -= 2.4 * dt;                     // light gravity → arc up then fall
+        it.obj.position.addScaledVector(it.vel, dt);
+        it.obj.material.opacity = (1 - t) * (0.65 + 0.35 * Math.sin(it.age * 28 + it.flick));
+      } else if (it.kind === 'ash') {             // boss death: drifts down, settles
+        it.vel.y -= 1.0 * dt; it.vel.x *= (1 - 0.6 * dt); it.vel.z *= (1 - 0.6 * dt);
+        it.obj.position.addScaledVector(it.vel, dt);
+        it.obj.material.opacity = (1 - t) * 0.55;
       }
     }
   }

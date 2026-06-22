@@ -419,11 +419,19 @@ export class Boss {
     this.dead = true;
     const i = this.ctx.hittables.indexOf(this.hitMesh);
     if (i >= 0) this.ctx.hittables.splice(i, 1);
-    this.ctx.audio?.stopBossMusic?.();
     this.ctx.audio?.monsterDie?.();
-    this.ctx.effects.blood(this.group.position.clone().setY(2.5));
-    this.ctx.scene.remove(this.group); disposeGroup(this.group); // self-cleaning (idempotent if monsters.reset also runs); the cached bark texture survives (it's not a per-mesh dispose)
-    this.ctx.scene.remove(this.fx); disposeGroup(this.fx);       // free the decal pool
+    this._hideMarkers();                 // drop any pending summon/barrage rings
+    this.tele.material.opacity = 0; this.shock.visible = false;
+    // Leave the body in the scene — main.js plays a death cutscene (he flares, then
+    // EXPLODES into embers + ash), driving group.scale/position/material directly,
+    // and calls disposeNow() when it's done. THEN the win ending starts.
     this.ctx.onDefeated?.();
+  }
+
+  // Free the boss's GPU resources — called by main.js after the death cutscene.
+  // (The cached bark texture survives; it's a shared asset, not a per-mesh dispose.)
+  disposeNow() {
+    this.ctx.scene.remove(this.group); disposeGroup(this.group);
+    this.ctx.scene.remove(this.fx); disposeGroup(this.fx);
   }
 }
