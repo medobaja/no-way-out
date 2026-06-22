@@ -716,7 +716,7 @@ function activateMenu() {
 //       button. Calls onDone() when it ends OR is skipped (also on a load error, so a
 //       missing/blocked video never hard-locks the game). =====
 let videoPlaying = false;
-function playVideo(url, onDone) {
+function playVideo(url, onDone, overlayText) {
   videoPlaying = true;
   const vid = document.createElement('video');
   vid.src = url;
@@ -724,7 +724,16 @@ function playVideo(url, onDone) {
   vid.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000;z-index:300;';
   const hint = document.createElement('div');
   hint.textContent = 'Press any key / button to skip';
-  hint.style.cssText = 'position:fixed;right:22px;bottom:16px;z-index:301;color:rgba(255,255,255,0.66);font:600 14px system-ui,sans-serif;text-shadow:0 1px 3px #000;pointer-events:none;';
+  hint.style.cssText = 'position:fixed;right:22px;bottom:16px;z-index:302;color:rgba(255,255,255,0.66);font:600 14px system-ui,sans-serif;text-shadow:0 1px 3px #000;pointer-events:none;';
+  // Optional big line laid OVER the video (e.g. the boss's dying words, so it reads
+  // even if the spoken voice isn't clear). Removed with the video on end/skip.
+  let overlay = null;
+  if (overlayText) {
+    overlay = document.createElement('div');
+    overlay.textContent = overlayText;
+    overlay.style.cssText = 'position:fixed;left:0;right:0;top:15%;z-index:301;text-align:center;padding:0 6%;pointer-events:none;color:#f3e6c0;font:800 clamp(30px,6vw,68px) "Arial Black",Impact,system-ui;letter-spacing:3px;text-shadow:0 3px 18px #000,0 0 36px rgba(0,0,0,0.85);';
+    document.body.appendChild(overlay);
+  }
   let done = false, padPoll = 0;
   const finish = () => {
     if (done) return; done = true; videoPlaying = false;
@@ -732,7 +741,7 @@ function playVideo(url, onDone) {
     window.removeEventListener('keydown', onSkip, true);
     window.removeEventListener('pointerdown', onSkip, true);
     try { vid.pause(); } catch (e) { /* ignore */ }
-    vid.removeAttribute('src'); vid.remove(); hint.remove();
+    vid.removeAttribute('src'); vid.remove(); hint.remove(); if (overlay) overlay.remove();
     onDone();
   };
   const onSkip = (e) => { if (e) { e.stopImmediatePropagation(); e.preventDefault(); } finish(); };
@@ -1064,11 +1073,20 @@ function setupBoss() {
 }
 
 function onBossDefeated() {
-  // Don't tear the boss down yet — play his death throes first, THEN the win.
+  bossCut = 'death';            // keep input + HUD locked while the defeat video plays
   bossBarEl.classList.add('hidden');
-  audio.stopBossMusic();
-  monsters.clearAdds();  // clear the summoned horde, but KEEP the boss body on screen
-  startBossDeath();      // flare → EXPLODE into embers + ash → startOutro()
+  audio.stopBossMusic();        // silence the fight music — the video carries its own audio
+  monsters.clearAdds();         // clear the summoned horde
+  game.active = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  // The boss_defeat.mp4 cinematic (he cries out + crumbles) shows the death now, so
+  // tear the body down — the full-screen video covers the arena behind it.
+  const b = bossEntity;
+  monsters.monsters = monsters.monsters.filter((m) => m !== b);
+  if (b) b.disposeNow();
+  bossEntity = null;
+  // Defeat video → on end/skip, continue into the existing win flow (outro.mp4 → credits).
+  playVideo('/videos/boss_defeat.mp4', () => { bossCut = null; startOutro(); }, 'YOU HAVE DEFEATED ME...');
 }
 
 function updateBossBar() {
@@ -1078,78 +1096,6 @@ function updateBossBar() {
   } else {
     bossBarEl.classList.add('hidden');
   }
-}
-
-// ===== Boss DEATH cutscene: on defeat he flares white-hot, then EXPLODES into
-//       glowing embers + ash with a flash and a deep boom, camera locked on him.
-//       The sim is frozen; we drive his body + a cinematic camera by hand, then
-//       hand off to the win ending. bossCut === 'death' routes here. =====
-const bossFlashEl = document.createElement('div');
-bossFlashEl.style.cssText = 'position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:50;';
-document.body.appendChild(bossFlashEl);
-const BOSS_DEATH_DUR = 2.9, BOSS_BOOM_AT = 0.55; // seconds: wind-up, then boom+dissolve
-let bossDeathT = 0, bossDeathBoomed = false, bossEmberT = 0, _bossDeathPos = null;
-
-function startBossDeath() {
-  bossCut = 'death'; bossDeathT = 0; bossDeathBoomed = false; bossEmberT = 0;
-  game.active = false;
-  if (document.pointerLockElement) document.exitPointerLock();
-  _bossDeathPos = bossEntity.group.position.clone();
-  audio.bossCharge();          // rising whine into the boom
-  bossFlashEl.style.opacity = '0';
-  bossBarEl.classList.add('hidden');
-}
-
-function updateBossDeath(dt) {
-  if (!bossEntity) return;
-  bossDeathT += dt;
-  const b = bossEntity.group, c = _bossDeathPos, t = bossDeathT;
-
-  if (t < BOSS_BOOM_AT) {
-    // Wind-up: tremble + flare white-hot, swelling slightly.
-    const k = t / BOSS_BOOM_AT;
-    b.position.set(c.x + (Math.random() - 0.5) * 0.12 * k, c.y + (Math.random() - 0.5) * 0.1 * k, c.z + (Math.random() - 0.5) * 0.12 * k);
-    b.scale.setScalar(1 + k * 0.25);
-    if (bossEntity.wood) bossEntity.wood.emissiveIntensity = 1.1 + k * 6;
-    if (bossEntity._eyeMat) bossEntity._eyeMat.emissiveIntensity = 3 + k * 8;
-  } else {
-    if (!bossDeathBoomed) { // the BOOM — flash, sound, a big ember burst; the body bursts apart
-      bossDeathBoomed = true;
-      audio.bossBoom();
-      bossFlashEl.style.opacity = '0.92';
-      effects.embers(c.clone().setY(2.6), 70, 2.4); // big burst (kept light for split-screen)
-    }
-    // Dissolve: shrink + sink + topple while pouring embers.
-    const d = Math.min(1, (t - BOSS_BOOM_AT) / (BOSS_DEATH_DUR - BOSS_BOOM_AT - 0.4));
-    b.scale.setScalar(Math.max(0.001, 1.25 * (1 - d)));
-    b.position.set(c.x, c.y - d * 1.2, c.z);
-    b.rotation.z = d * 0.5;
-    if (bossEntity.wood) bossEntity.wood.emissiveIntensity = 7 * (1 - d);
-    if (d < 1) { bossEmberT -= dt; if (bossEmberT <= 0) { effects.embers(c.clone().setY(0.6 + (1 - d) * 3), 8, 1.8); bossEmberT = 0.12; } }
-    bossFlashEl.style.opacity = String(Math.max(0, 0.92 - (t - BOSS_BOOM_AT) * 2.6));
-  }
-
-  // Cinematic camera: low, in front of his face; slow push-in, shakes on the boom.
-  const cam = game.players[0] && game.players[0].camera;
-  if (cam) {
-    const push = Math.min(1, t / BOSS_DEATH_DUR);
-    let sx = 0, sy = 0; const sinceBoom = t - BOSS_BOOM_AT;
-    if (bossDeathBoomed && sinceBoom < 0.5) { const a = (0.5 - sinceBoom) * 0.6; sx = (Math.random() - 0.5) * a; sy = (Math.random() - 0.5) * a; }
-    cam.position.set(c.x + 1.5 + sx, 2.6 + push * 1.2 + sy, c.z + 11 - push * 3);
-    cam.lookAt(c.x, 3.4 - push * 1.6, c.z);
-  }
-
-  if (t >= BOSS_DEATH_DUR) finishBossDeath();
-}
-
-function finishBossDeath() {
-  bossFlashEl.style.opacity = '0';
-  const b = bossEntity;
-  monsters.monsters = monsters.monsters.filter((m) => m !== b); // drop the boss ref → no double-dispose
-  if (b) b.disposeNow();
-  bossEntity = null;
-  bossCut = null;
-  startOutro(); // straight into the win ending
 }
 
 // ===== Boss reveal: when the boss arena loads, the boss_reveal.mp4 cinematic plays
@@ -1356,8 +1302,7 @@ game.onFrame = (dt) => {
   pollMenuGamepad();
   pollPauseButton(); // controller Start (button 9) pauses/resumes during play
   if (outroPhase) updateOutro(dt); // win cutscene/credits (runs after the frame is rendered)
-  if (bossCut === 'death') updateBossDeath(dt); // boss explode/dissolve → win
-  // (the boss reveal is the full-screen boss_reveal.mp4 video — it drives itself)
+  // (the boss reveal + defeat are full-screen videos — they drive themselves)
 
   // On the credits, a controller button also returns to the title (input stays
   // fully locked during the cutscene — handled by the guards above).
