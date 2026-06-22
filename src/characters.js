@@ -6,6 +6,7 @@
 // All placeholders — swappable for real rigged models later.
 import * as THREE from 'three';
 import { getMaxAnisotropy } from './level.js';
+import { bakeByMaterial } from './monsterutil.js';
 
 // Quilted hazmat-suit fabric photo, shared by every character (cached + reused like
 // the level's wall photos: sRGB, RepeatWrapping, mipmaps, max anisotropy). It is the
@@ -40,79 +41,118 @@ function darken(hex, factor) {
 }
 const bx = (w, h, d, material) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
 
-// A suit leg/arm that hangs from a pivot (so rotating the pivot swings it for the
-// walk animation), with a dark boot/glove cap at the end.
-function suitLimb(pivotX, pivotY, w, d, len, capLen, suitMat, capMat) {
-  const pivot = new THREE.Group();
-  pivot.position.set(pivotX, pivotY, 0);
-  const limbLen = len - capLen;
-  const limbMesh = bx(w, limbLen, d, suitMat); limbMesh.position.y = -limbLen / 2;
-  const cap = bx(w * 1.08, capLen, d * 1.18, capMat); cap.position.set(0, -limbLen - capLen / 2, d * 0.1);
-  pivot.add(limbMesh, cap);
+// A suit LEG hanging from a hip pivot (rotating the pivot swings it for the walk
+// animation): tapered thigh+shin in suit fabric, a knee pad, and a rubber boot that
+// juts FORWARD (-Z, the way the figure faces). All baked to ~1 mesh/material so the
+// detail is cheap; the pivot still swings the baked geometry.
+function suitLeg(pivotX, legH, suitMat, bootMat) {
+  const pivot = new THREE.Group(); pivot.position.set(pivotX, legH, 0);
+  const c = new THREE.Group();
+  const thighLen = legH * 0.6, shinLen = legH * 0.3;
+  const thigh = bx(0.205, thighLen, 0.23, suitMat); thigh.position.y = -thighLen / 2; c.add(thigh);
+  const shin = bx(0.17, shinLen, 0.2, suitMat); shin.position.y = -thighLen - shinLen / 2; c.add(shin);
+  const knee = bx(0.185, 0.07, 0.215, bootMat); knee.position.y = -thighLen; c.add(knee);
+  const ankleY = -legH + 0.07;
+  const boot = bx(0.19, 0.13, 0.24, bootMat); boot.position.set(0, ankleY, -0.01); c.add(boot);
+  const toe = bx(0.19, 0.09, 0.18, bootMat); toe.position.set(0, ankleY - 0.02, -0.17); c.add(toe); // foot points forward
+  pivot.add(bakeByMaterial(c));
+  return pivot;
+}
+
+// A suit ARM from a shoulder pivot: a padded shoulder, a tapered sleeve, and a
+// gloved hand at the tip (cuff + glove). Baked like the leg.
+function suitArm(pivotX, pivotY, armH, suitMat, gloveMat) {
+  const pivot = new THREE.Group(); pivot.position.set(pivotX, pivotY, 0);
+  const c = new THREE.Group();
+  const pad = bx(0.165, 0.13, 0.185, gloveMat); pad.position.y = -0.03; c.add(pad);
+  const upper = armH * 0.86;
+  const sleeve = bx(0.135, upper, 0.155, suitMat); sleeve.position.y = -0.08 - upper / 2; c.add(sleeve);
+  const cuff = bx(0.15, 0.05, 0.17, gloveMat); cuff.position.y = -armH + 0.07; c.add(cuff);
+  const glove = bx(0.145, 0.14, 0.165, gloveMat); glove.position.y = -armH + 0.0; c.add(glove);
+  pivot.add(bakeByMaterial(c));
   return pivot;
 }
 
 // Build a HAZMAT EXPLORER standing on the floor (feet at y=0), facing -Z, ~1.8m
-// tall: full-body suit tinted the player's colour, hood + gas-mask (dark lenses +
-// respirator) covering the face, dark boots/gloves. Low-poly + shared materials
-// to stay cheap across 3 split-screen views. Animatable parts in userData.parts.
+// tall: a tapered fabric suit (hazmat photo × the player's colour), a hooded
+// gas-mask head with a glossy panoramic VISOR + respirator filter and breathing
+// hose, rubber gloves + forward boots, and a twin air-tank backpack. Built detailed
+// then BAKED to ~1 mesh per material (cheap across split-screen views); only the 4
+// limb pivots + the weapon hand stay live. Animatable parts in userData.parts.
 export function buildCharacter({ preset = 'survivor', variant = 'male', color = 0xffffff } = {}) {
   const g = new THREE.Group();
   const female = variant === 'female';
-  const shoulder = female ? 0.44 : 0.54;
-  const legH = 0.8, torsoH = 0.62, armH = 0.58;
-  const torsoTop = legH + torsoH; // 1.42
-  const headY = torsoTop + 0.2;   // ~1.62
+  const shoulder = female ? 0.42 : 0.50;
+  const hip = female ? 0.30 : 0.34;
+  const legH = 0.82, torsoH = 0.62, armH = 0.60;
+  const torsoTop = legH + torsoH; // ~1.44
+  const headY = torsoTop + 0.22;  // ~1.66
 
-  // Shared materials (a handful per character, reused across its meshes).
-  const suitMat = new THREE.MeshStandardMaterial({ color, roughness: 0.7, map: hazmatSuitTexture() });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x191a1f, roughness: 0.85 }); // boots/gloves/straps
-  const maskMat = new THREE.MeshStandardMaterial({ color: 0x232429, roughness: 0.5, metalness: 0.12 });
-  const lensMat = new THREE.MeshStandardMaterial({ color: 0x0b0d11, roughness: 0.2, metalness: 0.18 });
+  // Shared materials (a handful per character, reused across its baked meshes).
+  const suitMat = new THREE.MeshStandardMaterial({ color, roughness: 0.72, map: hazmatSuitTexture() }); // fabric × colour
+  const rubber  = new THREE.MeshStandardMaterial({ color: 0x16171b, roughness: 0.6, metalness: 0.1 });   // gloves / boots / belt seals
+  const maskMat = new THREE.MeshStandardMaterial({ color: 0x26272c, roughness: 0.45, metalness: 0.2 });  // gas-mask shell
+  const visorMat = new THREE.MeshStandardMaterial({ color: 0x0a0e12, roughness: 0.12, metalness: 0.5, emissive: 0x123038, emissiveIntensity: 0.55 }); // dark glass, faint glow
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x6b6f76, roughness: 0.4, metalness: 0.7 });  // filter / tank trim
 
-  // Legs (suit + boots) and arms (suit + gloves) hang from pivots.
-  const lLeg = suitLimb(-0.14, legH, 0.21, 0.25, legH, 0.15, suitMat, darkMat);
-  const rLeg = suitLimb(0.14, legH, 0.21, 0.25, legH, 0.15, suitMat, darkMat);
-  const lArm = suitLimb(-(shoulder / 2 + 0.07), torsoTop, 0.15, 0.17, armH, 0.13, suitMat, darkMat);
-  const rArm = suitLimb(shoulder / 2 + 0.07, torsoTop, 0.15, 0.17, armH, 0.13, suitMat, darkMat);
+  // --- Animated limbs (live pivots; NOT baked into the body) ---
+  const lLeg = suitLeg(-(hip / 2), legH, suitMat, rubber);
+  const rLeg = suitLeg(hip / 2, legH, suitMat, rubber);
+  const lArm = suitArm(-(shoulder / 2 + 0.055), torsoTop - 0.02, armH, suitMat, rubber);
+  const rArm = suitArm(shoulder / 2 + 0.055, torsoTop - 0.02, armH, suitMat, rubber);
   g.add(lLeg, rLeg, lArm, rArm);
+  const rHand = new THREE.Group(); rHand.position.set(0, -armH, 0); rArm.add(rHand); // weapon parents here
 
-  // Right-hand anchor at the tip of the right arm (a weapon parents here).
-  const rHand = new THREE.Group(); rHand.position.set(0, -armH, 0); rArm.add(rHand);
+  // --- Static body, hood + gas-mask, gear: built then baked to ~1 mesh/material ---
+  const body = new THREE.Group();
+  // Tapered suit torso: wider chest over a narrower abdomen, with a rubber belt + a
+  // shoulder yoke (the suit silhouette, not a plain box).
+  const chest = bx(shoulder + 0.05, torsoH * 0.56, 0.3, suitMat); chest.position.set(0, legH + torsoH * 0.72, 0); body.add(chest);
+  const abdo = bx(hip + 0.07, torsoH * 0.5, 0.27, suitMat); abdo.position.set(0, legH + torsoH * 0.27, 0); body.add(abdo);
+  const belt = bx(hip + 0.1, 0.08, 0.31, rubber); belt.position.set(0, legH + 0.02, 0); body.add(belt);
+  const yoke = bx(shoulder + 0.17, 0.13, 0.33, suitMat); yoke.position.set(0, torsoTop - 0.05, 0); body.add(yoke);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.15, 0.1, 12), rubber); neck.position.set(0, torsoTop + 0.04, 0); body.add(neck);
 
-  // Baggy suit torso.
-  const torso = bx(shoulder + 0.04, torsoH, 0.32, suitMat); torso.position.set(0, legH + torsoH / 2, 0); g.add(torso);
+  // Hood (suit) wrapping the head; dark gas-mask shell on the lower front.
+  const hood = new THREE.Mesh(new THREE.SphereGeometry(0.205, 16, 14), suitMat);
+  hood.scale.set(1.0, 1.14, 1.06); hood.position.set(0, headY, 0.015); body.add(hood);
+  const mask = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 12), maskMat);
+  mask.scale.set(1, 0.96, 0.82); mask.position.set(0, headY - 0.02, -0.055); body.add(mask);
+  // Panoramic VISOR: a wide, shallow dark-glass dome across the eyes (faint glow).
+  const visor = new THREE.Mesh(new THREE.SphereGeometry(0.13, 18, 12), visorMat);
+  visor.scale.set(1.32, 0.62, 0.7); visor.position.set(0, headY + 0.025, -0.12); body.add(visor);
+  // Respirator filter on the lower front + a breathing hose curving down to the chest.
+  const filter = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.06, 0.1, 12), metalMat);
+  filter.rotation.x = Math.PI / 2; filter.position.set(0, headY - 0.12, -0.14); body.add(filter);
+  const hoseCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.015, headY - 0.16, -0.16),
+    new THREE.Vector3(0.1, headY - 0.3, -0.1),
+    new THREE.Vector3(0.07, legH + torsoH * 0.74, -0.15),
+  ]);
+  const hose = new THREE.Mesh(new THREE.TubeGeometry(hoseCurve, 16, 0.02, 6, false), rubber); body.add(hose);
 
-  // Neck seal between torso and hood.
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.17, 0.13, 12), mat(darken(color, 0.7)));
-  neck.position.set(0, torsoTop + 0.03, 0); g.add(neck);
-
-  // Hood (suit) + gas mask (dark face with two round lenses + a respirator filter).
-  const hood = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 14), suitMat);
-  hood.position.set(0, headY, 0); hood.scale.set(1.0, 1.12, 1.0); g.add(hood);
-  const maskFace = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 12), maskMat);
-  maskFace.scale.set(1, 0.95, 0.74); maskFace.position.set(0, headY - 0.03, -0.07); g.add(maskFace);
+  // Twin air-tank backpack (the explorer's gear) — on the back of the yoke.
   for (const sx of [-1, 1]) {
-    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 14), lensMat);
-    lens.rotation.x = Math.PI / 2; lens.position.set(sx * 0.072, headY + 0.01, -0.185); g.add(lens);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.44, 12), metalMat);
+    tank.position.set(sx * 0.1, legH + torsoH * 0.58, 0.22); body.add(tank);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 8), metalMat);
+    cap.position.set(sx * 0.1, legH + torsoH * 0.58 + 0.22, 0.22); body.add(cap);
   }
-  const filter = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.072, 0.13, 12), maskMat);
-  filter.rotation.x = Math.PI / 2; filter.position.set(0, headY - 0.1, -0.15); g.add(filter);
 
-  // Preset accents — small, since the suit COLOUR is the main identity.
+  // Preset accents — small front-of-chest markers, since the suit COLOUR is the main
+  // identity (survivor just wears the base explorer rig).
   if (preset === 'soldier') {
-    const vest = bx(shoulder + 0.1, 0.42, 0.36, mat(darken(color, 0.45))); vest.position.set(0, legH + 0.22, 0); g.add(vest);
-    for (const sx of [-1, 1]) { const pad = bx(0.17, 0.1, 0.21, darkMat); pad.position.set(sx * (shoulder / 2 + 0.03), torsoTop - 0.03, 0); g.add(pad); }
+    const vest = bx(shoulder + 0.1, 0.4, 0.34, mat(darken(color, 0.45))); vest.position.set(0, legH + 0.24, -0.02); body.add(vest);
+    for (const sx of [-1, 1]) { const pad = bx(0.16, 0.1, 0.2, rubber); pad.position.set(sx * (shoulder / 2 + 0.02), torsoTop - 0.04, 0); body.add(pad); }
   } else if (preset === 'medic') {
     const cm = mat(0xffffff);
-    const v = bx(0.08, 0.24, 0.02, cm); v.position.set(0, legH + torsoH / 2, -0.18);
-    const h = bx(0.22, 0.08, 0.02, cm); h.position.set(0, legH + torsoH / 2, -0.18);
-    g.add(v, h);
+    const v = bx(0.08, 0.24, 0.02, cm); v.position.set(0, legH + torsoH * 0.55, -0.16); body.add(v);
+    const h = bx(0.22, 0.08, 0.02, cm); h.position.set(0, legH + torsoH * 0.55, -0.16); body.add(h);
   } else if (preset === 'detective') {
-    for (const s of [-1, 1]) { const strap = bx(0.05, 0.52, 0.02, darkMat); strap.position.set(0, legH + 0.25, -0.17); strap.rotation.z = s * 0.5; g.add(strap); }
-  } else { // survivor — a small backpack
-    const pack = bx(0.34, 0.42, 0.2, mat(darken(color, 0.5))); pack.position.set(0, legH + 0.32, 0.24); g.add(pack);
+    for (const s of [-1, 1]) { const strap = bx(0.05, 0.52, 0.02, rubber); strap.position.set(0, legH + 0.26, -0.155); strap.rotation.z = s * 0.5; body.add(strap); }
   }
+
+  g.add(bakeByMaterial(body)); // collapse all that static detail to ~1 mesh per material
 
   if (female) g.scale.setScalar(0.95);
 
