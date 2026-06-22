@@ -561,7 +561,9 @@ function renderLobbyValues() {
   });
   lobbyPlayersEl.querySelectorAll('.pcard').forEach((card) => {
     const s = +card.dataset.slot;
-    card.querySelector('.pchead').style.color = colorHex(COLORS[lobbyConfigs[s].colorIdx]);
+    const hex = colorHex(COLORS[lobbyConfigs[s].colorIdx]);
+    card.style.setProperty('--accent', hex);            // card glow + accent strip + header tint
+    card.querySelector('.pchead').style.color = hex;
   });
 }
 
@@ -607,17 +609,42 @@ function backspaceName(s) {
   renderLobbyValues();
 }
 
-// --- A tiny 3D scene per card: the chosen character on a slow turntable ---
+// Warm "studio" backdrop for the preview scenes — a soft radial spotlight glow
+// behind the figure (cached + shared across cards).
+let _previewBg = null;
+function previewBackdropTexture() {
+  if (_previewBg) return _previewBg;
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(128, 150, 16, 128, 168, 220);
+  g.addColorStop(0, '#332c1c'); g.addColorStop(0.5, '#14120c'); g.addColorStop(1, '#060605');
+  x.fillStyle = g; x.fillRect(0, 0, 256, 256);
+  _previewBg = new THREE.CanvasTexture(c); _previewBg.colorSpace = THREE.SRGBColorSpace;
+  return _previewBg;
+}
+
+// --- A tiny 3D scene per card: the chosen character on a slow turntable, lit like
+//     a character-select "stage" (spotlight backdrop + a glowing pedestal disc whose
+//     rim picks up the player's colour). ---
 function makePreview(slot, el) {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0d0c09);
-  scene.add(new THREE.HemisphereLight(0xfff1d0, 0x14140e, 1.15));
-  const key = new THREE.DirectionalLight(0xffe9c0, 1.6); key.position.set(1.4, 2.6, 2.2); scene.add(key);
-  const rim = new THREE.DirectionalLight(0x88a0ff, 0.5); rim.position.set(-1.6, 1.6, -1.6); scene.add(rim);
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 50);
-  camera.position.set(0, 1.18, 2.95); camera.lookAt(0, 0.95, 0);
+  scene.background = previewBackdropTexture();
+  scene.add(new THREE.HemisphereLight(0xfff1d0, 0x14140e, 1.0));
+  const key = new THREE.DirectionalLight(0xffe9c0, 1.75); key.position.set(1.6, 2.8, 2.4); scene.add(key);
+  const rim = new THREE.DirectionalLight(0x9ab0ff, 0.65); rim.position.set(-1.8, 1.8, -1.5); scene.add(rim);
+  const fill = new THREE.DirectionalLight(0xfff4e0, 0.35); fill.position.set(-0.7, 0.5, 2.6); scene.add(fill);
+  // Turntable pedestal: a dark glossy disc + a thin emissive rim ring (tinted to the
+  // player's colour in buildPreviewChar).
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.82, 0.08, 40),
+    new THREE.MeshStandardMaterial({ color: 0x151109, roughness: 0.5, metalness: 0.45 }));
+  disc.position.y = 0.04; scene.add(disc);
+  const rimRing = new THREE.Mesh(new THREE.TorusGeometry(0.745, 0.018, 8, 56),
+    new THREE.MeshBasicMaterial({ color: 0xe0c068 }));
+  rimRing.rotation.x = Math.PI / 2; rimRing.position.y = 0.085; scene.add(rimRing);
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 50);
+  camera.position.set(0, 1.12, 3.15); camera.lookAt(0, 0.92, 0);
   const holder = new THREE.Group(); holder.rotation.y = Math.PI; scene.add(holder); // face the camera
-  const prev = { scene, camera, holder, character: null, el, slot };
+  const prev = { scene, camera, holder, character: null, el, slot, rimRing };
   buildPreviewChar(prev);
   return prev;
 }
@@ -628,6 +655,7 @@ function buildPreviewChar(prev) {
   const wm = buildWeaponModel(WEAPONS_LIST[cfg.weaponIdx]); // show the chosen weapon held
   wm.position.set(0.16, 1.05, -0.30); ch.add(wm);
   prev.holder.add(ch); prev.character = ch;
+  if (prev.rimRing) prev.rimRing.material.color.setHex(COLORS[cfg.colorIdx]); // pedestal rim glows the player's colour
 }
 function rebuildPreviewChar(slot) {
   const prev = lobbyPreviews.find((p) => p.slot === slot);
