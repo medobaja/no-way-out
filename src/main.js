@@ -1346,6 +1346,16 @@ window.addEventListener('keydown', (e) => {
   }
 });
 game.onFrame = (dt) => {
+  // SAFETY NET (defense-in-depth): the sim must run whenever we're in live gameplay.
+  // game.active is normally driven by the pointerlock handler / the cutscene handoffs;
+  // if any path ever leaves us in gameplay-but-frozen (the "stuck on a black screen"
+  // failure), recover here. Deliberately does NOTHING during menus, cutscenes, game
+  // over, or an INTENTIONAL pause (screenState === 'pause'), so it can't fight a real
+  // pause — it only rescues the illegitimate frozen state.
+  if (started && !game.inMenu && !game.gameOver && !outroPhase && !bossCut
+      && !videoPlaying && screenState === null && !game.active) {
+    game.active = true;
+  }
   pollMenuGamepad();
   pollPauseButton(); // controller Start (button 9) pauses/resumes during play
   if (outroPhase) updateOutro(dt); // win cutscene/credits (runs after the frame is rendered)
