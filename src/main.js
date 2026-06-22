@@ -678,14 +678,61 @@ function activateMenu() {
   else if (a === 'quit') { window.close(); menuHintEl.textContent = 'Close the browser tab to quit.'; }
 }
 
+// ===== Full-screen cinematic video overlay (intro / outro). Plays with its OWN
+//       audio, covers everything, and is SKIPPABLE with any key, click, or controller
+//       button. Calls onDone() when it ends OR is skipped (also on a load error, so a
+//       missing/blocked video never hard-locks the game). =====
+let videoPlaying = false;
+function playVideo(url, onDone) {
+  videoPlaying = true;
+  const vid = document.createElement('video');
+  vid.src = url;
+  vid.autoplay = true; vid.playsInline = true; vid.controls = false;
+  vid.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000;z-index:300;';
+  const hint = document.createElement('div');
+  hint.textContent = 'Press any key / button to skip';
+  hint.style.cssText = 'position:fixed;right:22px;bottom:16px;z-index:301;color:rgba(255,255,255,0.66);font:600 14px system-ui,sans-serif;text-shadow:0 1px 3px #000;pointer-events:none;';
+  let done = false, padPoll = 0;
+  const finish = () => {
+    if (done) return; done = true; videoPlaying = false;
+    clearInterval(padPoll);
+    window.removeEventListener('keydown', onSkip, true);
+    window.removeEventListener('pointerdown', onSkip, true);
+    try { vid.pause(); } catch (e) { /* ignore */ }
+    vid.removeAttribute('src'); vid.remove(); hint.remove();
+    onDone();
+  };
+  const onSkip = (e) => { if (e) { e.stopImmediatePropagation(); e.preventDefault(); } finish(); };
+  window.addEventListener('keydown', onSkip, true);    // capture → skips before any game/menu key handler
+  window.addEventListener('pointerdown', onSkip, true);
+  padPoll = setInterval(() => {                          // any controller button skips too
+    const pads = (navigator.getGamepads && navigator.getGamepads()) || [];
+    for (const pd of pads) { if (!pd) continue; for (const b of pd.buttons) if (b && b.pressed) { finish(); return; } }
+  }, 80);
+  vid.addEventListener('ended', finish);
+  vid.addEventListener('error', finish);                // don't get stuck if the file can't play
+  document.body.appendChild(vid); document.body.appendChild(hint);
+  const pr = vid.play();
+  if (pr && pr.catch) pr.catch(() => { /* autoplay blocked → a key/click still skips into the game */ });
+}
+
 function beginGame() {
   audio.init();
   audio.stopMenuMusic();
-  audio.gameStart();
-  audio.startAmbience(); // low hum/drone bed + distant one-shots
   screenState = null;
   ['menu', 'howto', 'credits', 'lobby', 'pause'].forEach((k) => screens[k].classList.add('hidden'));
   menuVignetteEl.classList.add('hidden');
+  game.inMenu = false; // leave the title; the intro video plays, THEN Level 1 loads
+  playVideo('/videos/intro.mp4', enterLevel1);
+}
+
+function enterLevel1() {
+  // Consume any controller button still held from skipping the intro, so it can't
+  // instantly fire a pause on Level 1.
+  const pads = (navigator.getGamepads && navigator.getGamepads()) || [];
+  if (pads[0]) for (const b of [0, 1, 9]) padEdge(pads[0], 0, b);
+  audio.gameStart();
+  audio.startAmbience(); // low hum/drone bed + distant one-shots
   started = true;
   game.gameOver = false;
   game.inMenu = false;
@@ -1189,19 +1236,19 @@ function pickCreditShots() {
 }
 
 function startOutro() {
-  outroPhase = 'cutscene'; outroT = 0; // set FIRST so the pointerlock/input guards lock everything out immediately
-  game.active = false; // freeze the sim; the scene stays on screen behind the fades
+  outroPhase = 'video'; // set FIRST so the pointerlock/input guards lock everything out immediately
+  game.active = false; // freeze the sim
   if (document.pointerLockElement) document.exitPointerLock();
-  // Organize the audio: silence gameplay (ambience + boss music) so ONLY the
-  // ending song plays, started in sync with the cutscene (it carries on under the credits).
+  // Silence gameplay audio; the escape VIDEO plays with its OWN audio (in place of
+  // the old text win-cutscene). When it ends/skips, roll the credits with the ending
+  // song under them.
   audio.stopAmbience();
   audio.stopBossMusic();
-  audio.gameFinish();
-  outroDarkEl.style.opacity = '0'; outroWhiteEl.style.opacity = '0';
-  outroTitleEl.style.opacity = '0'; outroStoryEl.style.opacity = '0';
-  outroCutEl.classList.remove('hidden');
-  outroCreditsEl.classList.add('hidden'); outroCreditsEl.classList.remove('show');
-  outroEl.classList.remove('hidden');
+  playVideo('/videos/outro.mp4', () => {
+    audio.gameFinish();                 // ending song carries under the credits
+    outroEl.classList.remove('hidden');
+    showOutroCredits();
+  });
 }
 
 function showOutroCredits() {
