@@ -872,7 +872,7 @@ function returnToMenu() {
   audio.menuMusic(); // back to the title loop
   gameOverEl.classList.add('hidden');
   winEl.classList.add('hidden');
-  outroEl.classList.add('hidden'); outroPhase = null; // clear any win ending
+  outroEl.classList.add('hidden'); outroPhase = null; clearTimeout(creditsTimer); // clear any win ending
   objectiveEl.style.display = 'none';
   if (document.pointerLockElement) document.exitPointerLock();
   showMenuScreen('menu');
@@ -1237,8 +1237,9 @@ const outroTitleEl  = outroEl.querySelector('.outro-title');
 const outroStoryEl  = outroEl.querySelector('.outro-story');
 const crShotsEl     = outroEl.querySelector('.cr-shots');
 const CUTSCENE_DUR  = 16.0; // ends on the ending song's climax/drop (~16s); the 18.68s song's final swell carries into the credits
-let outroPhase = null;      // null | 'cutscene' | 'credits'
+let outroPhase = null;      // null | 'video' | 'credits'
 let outroT = 0;
+let creditsTimer = 0;       // holds the credits on screen for the ending song's full length
 const _outroFwd = new THREE.Vector3();
 const _camFwd = new THREE.Vector3();
 const fade01 = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
@@ -1285,9 +1286,8 @@ function startOutro() {
   audio.stopAmbience();
   audio.stopBossMusic();
   playVideo('/videos/outro.mp4', () => {
-    audio.gameFinish();                 // ending song carries under the credits
     outroEl.classList.remove('hidden');
-    showOutroCredits();
+    showOutroCredits(); // starts the ending song + holds the credits for its full length
   });
 }
 
@@ -1305,6 +1305,17 @@ function showOutroCredits() {
   outroCreditsEl.classList.remove('hidden');
   void outroCreditsEl.offsetWidth; // reflow so the fade-in transition runs
   outroCreditsEl.classList.add('show');
+
+  // Start the ending song the instant the credits appear, and hold the credits on
+  // screen for the FULL length of the song so the music and credits run — and finish —
+  // together: when the song ends, return to the title. A key / button / click still
+  // skips to the title early (handled by the credits-input guards). Falls back to a
+  // fixed 20 s hold if the song clip didn't load.
+  audio.gameFinish();
+  clearTimeout(creditsTimer);
+  const songDur = audio.endingDuration();
+  const holdMs = (songDur > 0 ? songDur + 0.5 : 20) * 1000; // +0.5 s tail so the last note isn't clipped
+  creditsTimer = setTimeout(() => { if (outroPhase === 'credits') returnToMenu(); }, holdMs);
 }
 
 function updateOutro(dt) {

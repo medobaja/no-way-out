@@ -114,6 +114,9 @@ export class Audio {
   kill()           { this.play('kill', { gain: 0.5, cap: 3 }); }      // killed a monster
   gameFinish()     { this.stopEnding(); this._ending = this.play('game_finish', { gain: 0.6 }); } // the win-ending song (tracked so it can be stopped)
   stopEnding()     { if (this._ending) { try { this._ending.src.stop(); } catch (e) { /* already done */ } this._ending = null; } }
+  // Length of the win-ending song in seconds (0 if the clip didn't load) — lets the
+  // credits stay on screen for exactly the song's duration.
+  endingDuration() { return this.clips['game_finish'] ? this.clips['game_finish'].duration : 0; }
   hurt()           { this.play('hurt', { gain: 0.5, cap: 2 }); }      // player takes damage
   flashlightClick() { this.play('flashlight', { gain: 0.55 }); }      // toggle the flashlight
   funny()          { this.play('funny' + (Math.random() < 0.5 ? 1 : 2), { gain: 0.55, cap: 1 }); }
