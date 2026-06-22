@@ -1148,22 +1148,64 @@ function updateBossBar() {
   }
 }
 
-// ===== Boss reveal: when the boss arena loads, the boss_reveal.mp4 cinematic plays
-//       FULL-SCREEN (its OWN audio — roar / war-drums / wooden thud), skippable by any
-//       key or button (same playVideo overlay as the intro/outro). Only when it ends
-//       or is skipped does the actual fight begin: the boss turns loose, the health
-//       bar shows, and boss_music loops. No boss_intro.mp3 over the video — the video
-//       carries the reveal, then boss_music takes over (no doubled audio). =====
+// ===== Boss reveal: TWO stages. First the boss_reveal.mp4 cinematic plays FULL-SCREEN
+//       (its OWN audio — roar / war-drums / wooden thud). When it ends, the OLD in-engine
+//       reveal runs: a dramatic camera push onto the looming boss while boss_intro.mp3
+//       ("tung tung tung") plays, then he SPEAKS his line in big text — THEN the fight
+//       begins and boss_music loops. No overlapping audio: the video has fully ended
+//       before boss_intro.mp3 starts, and boss_music only starts with the fight. =====
 const bossIntroEl = document.getElementById('bossintro');
+const biNameEl = bossIntroEl.querySelector('.bi-name');
+const biLineEl = bossIntroEl.querySelector('.bi-line');
+const BOSS_REVEAL = 5.5, BOSS_SPEAK = 3.0; // seconds: loom-in, then the spoken line
+const BOSS_LINES = ['YOU WILL DIE HERE.', 'THERE IS NO MORE ESCAPE.', 'THIS IS WHERE YOU ROT.'];
+let bossCutT = 0, bossCutLine = '';
 
 function startBossIntro() {
-  bossCut = 'reveal';     // keeps input + HUD locked while the reveal video plays
+  bossCut = 'reveal';     // VIDEO phase: keeps input + HUD locked while boss_reveal.mp4 plays
   game.active = false;    // freeze the sim behind the video
-  bossIntroEl.classList.add('hidden'); // the video IS the reveal — no text overlay
+  bossIntroEl.classList.add('hidden'); // the text overlay belongs to the in-engine reveal, not the video
   bossBarEl.classList.add('hidden');
   audio.stopAmbience?.();  // silence the ambience bed so ONLY the video's audio plays
-  // The video carries the roar/tung-tung; do NOT play boss_intro.mp3 here.
-  playVideo('/videos/boss_reveal.mp4', beginBossFight);
+  // The video carries its own reveal audio; when it ENDS, run the in-engine reveal.
+  playVideo('/videos/boss_reveal.mp4', startBossInEngineReveal);
+}
+
+// After boss_reveal.mp4 ends: the in-engine reveal. The boss looms while boss_intro.mp3
+// ("tung tung tung") plays and the camera pushes in, then he speaks his line; driven
+// frame-by-frame by updateBossIntro() until it hands off to beginBossFight().
+function startBossInEngineReveal() {
+  bossCut = 'loom'; bossCutT = 0;
+  game.active = false;     // keep the player sim frozen; we drive the boss + camera by hand
+  audio.bossIntro();       // the "tung tung tung" reveal sting (the video has ended — no overlap)
+  bossCutLine = BOSS_LINES[Math.floor(Math.random() * BOSS_LINES.length)];
+  biNameEl.textContent = bossEntity ? bossEntity.name : 'TUNG TUNG TUNG SAHUR';
+  biLineEl.textContent = ''; biLineEl.classList.remove('show');
+  bossIntroEl.style.opacity = '0';
+  bossIntroEl.classList.remove('hidden');
+}
+
+function updateBossIntro(dt) {
+  if (!bossEntity || (bossCut !== 'loom' && bossCut !== 'speak')) return;
+  bossCutT += dt;
+  bossEntity.update(dt, game.players); // looming animation (boss is invulnerable in 'intro')
+
+  // Cinematic camera: dolly in + rise toward the boss's face, with a slow sway.
+  const b = bossEntity.group.position;
+  const k = Math.min(1, bossCutT / (BOSS_REVEAL + BOSS_SPEAK));
+  const dist = 25 - 14 * k, height = 1.4 + 2.1 * k, sway = Math.sin(bossCutT * 0.32) * 3.5;
+  const cam = game.players[0] && game.players[0].camera;
+  if (cam) { cam.position.set(b.x + sway, height, b.z + dist); cam.lookAt(b.x, 4.4, b.z); }
+
+  bossIntroEl.style.opacity = Math.min(1, bossCutT / 0.8).toFixed(2); // fade the overlay in
+
+  if (bossCut === 'loom' && bossCutT >= BOSS_REVEAL) { // he speaks
+    bossCut = 'speak';
+    biLineEl.textContent = bossCutLine;
+    void biLineEl.offsetWidth; biLineEl.classList.add('show');
+    audio.bossSpeak?.(); audio.sting?.();
+  }
+  if (bossCutT >= BOSS_REVEAL + BOSS_SPEAK) beginBossFight();
 }
 
 function beginBossFight() {
@@ -1359,7 +1401,8 @@ game.onFrame = (dt) => {
   pollMenuGamepad();
   pollPauseButton(); // controller Start (button 9) pauses/resumes during play
   if (outroPhase) updateOutro(dt); // win cutscene/credits (runs after the frame is rendered)
-  // (the boss reveal + defeat are full-screen videos — they drive themselves)
+  else if (bossCut === 'loom' || bossCut === 'speak') updateBossIntro(dt); // in-engine boss reveal AFTER boss_reveal.mp4
+  // (boss_reveal.mp4 + boss_defeat.mp4 are full-screen videos — they drive themselves)
 
   // On the credits, a controller button also returns to the title (input stays
   // fully locked during the cutscene — handled by the guards above).
