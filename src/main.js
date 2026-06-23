@@ -1051,7 +1051,15 @@ function loadStage(n) {
     env.ambient.color.setHex(0xfff0e2); env.hemi.color.setHex(0xfff4ec); env.hemi.groundColor.setHex(0x4a4038);
     scene.fog.color.setHex(0x46413a); scene.background.setHex(0x46413a); // dim neutral haze so distant zones fade between sub-levels
     scene.fog.near = 5; scene.fog.far = 28;
-  } else applyMood(env, !!def.dark);
+  } else if (def.dark) { // Level 4 "The Way Out" (survival): kept dim + eerie but BRIGHT
+    // ENOUGH to read on a TV (TVs render much darker than a laptop). Raise the global
+    // light, pull the fog well back, and swap the near-black haze for a dim blue-grey,
+    // so you can clearly see the room, the monsters, and where you're going.
+    env.ambient.intensity = 0.6; env.hemi.intensity = 0.5;
+    env.ambient.color.setHex(0xccd2e0); env.hemi.color.setHex(0xdce3ef); env.hemi.groundColor.setHex(0x2e333d); // cool grey-blue: tense, not cozy
+    scene.fog.color.setHex(0x171c26); scene.background.setHex(0x171c26); // dim blue-grey haze, NOT pitch black
+    scene.fog.near = 6; scene.fog.far = 34;
+  } else applyMood(env, false); // Level 1 (Reception): the bright, even Level-0 mood
 
   // Monsters: clear, re-point to the new level, set the stage's cap (none on the boss stage).
   monsters.reset();
