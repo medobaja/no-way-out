@@ -1308,10 +1308,10 @@ function showOutroCredits() {
 
   // Start the ending song the instant the credits appear, and return to the title the
   // moment the song actually FINISHES — tied to its real 'ended' event, so home happens
-  // exactly when the music ends (no sooner, no later). A key / button / click still
-  // skips early (returnToMenu stops the song and clears the fallback below). If the song
-  // clip somehow didn't load there's no 'ended' event to wait on, so fall back to a hold
-  // (still skippable) purely so the credits can't get stuck forever.
+  // exactly when the music ends (no sooner, no later). The credits are NON-SKIPPABLE:
+  // all key/button/click input is ignored (see the input guards). If the song clip
+  // somehow didn't load there's no 'ended' event to wait on, so fall back to a fixed
+  // hold purely so the credits can't get stuck forever.
   clearTimeout(creditsTimer);
   audio.gameFinish(() => { if (outroPhase === 'credits') returnToMenu(); });
   if (audio.endingDuration() === 0) {
@@ -1336,9 +1336,9 @@ function updateOutro(dt) {
   if (outroT >= CUTSCENE_DUR) showOutroCredits();
 }
 
-// Input is LOCKED during the cutscene — only the credits respond (return to the title).
-function advanceOutro() { if (outroPhase === 'credits') returnToMenu(); }
-outroEl.addEventListener('click', advanceOutro);
+// The win ending is NON-SKIPPABLE: ignore all input. Clicks on the credits do nothing —
+// the credits play fully with the song and auto-return home only when the song ends.
+outroEl.addEventListener('click', (e) => { if (outroPhase) { e.preventDefault(); e.stopPropagation(); } });
 
 game.onStageClear = () => {
   if (stageIndex + 1 < STAGES.length) {
@@ -1359,8 +1359,9 @@ winMenuBtn.addEventListener('click', returnToMenu);
 // --- Gamepad/input debug panel (dev only; OFF by default, toggle with backtick `) ---
 let showDebug = false;
 window.addEventListener('keydown', (e) => {
-  // Win ending: swallow ALL keys during the cutscene (no skip); on the credits, any key returns.
-  if (outroPhase) { if (outroPhase === 'credits') returnToMenu(); return; }
+  // Win ending is NON-SKIPPABLE: swallow ALL keys during BOTH the video and the credits —
+  // no key returns early. It auto-returns home only when the song ends.
+  if (outroPhase) return;
   if (bossCut) return; // boss intro cutscene: input fully locked
   // Don't let the dev shortcuts (debug `, demo M) eat letters while naming.
   const typingName = screenState === 'lobby' && FIELDS[lobbyConfigs[0].cursor] === 'name';
@@ -1416,13 +1417,8 @@ game.onFrame = (dt) => {
   else if (bossCut === 'loom' || bossCut === 'speak') updateBossIntro(dt); // in-engine boss reveal AFTER boss_reveal.mp4
   // (boss_reveal.mp4 + boss_defeat.mp4 are full-screen videos — they drive themselves)
 
-  // On the credits, a controller button also returns to the title (input stays
-  // fully locked during the cutscene — handled by the guards above).
-  if (outroPhase === 'credits') {
-    const pads = (navigator.getGamepads && navigator.getGamepads()) || [];
-    const p0 = pads[0];
-    if (p0 && (padEdge(p0, 0, 0) || padEdge(p0, 0, 1) || padEdge(p0, 0, 9))) returnToMenu(); // A / B / Start
-  }
+  // The win ending is NON-SKIPPABLE: no controller button returns early either — the
+  // credits play fully with the song and auto-return home only when the song ends.
 
   // Bright credits screenshots: grab them during NORMAL gameplay (this runs right
   // after split.render, same task, so toDataURL sees the rendered frame). One
