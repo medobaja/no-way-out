@@ -112,10 +112,22 @@ export class Audio {
   levelComplete(n) { this.play('level' + n, { gain: 0.5 }); } // one clip per level (n = 1..4)
   heal()           { this.play('heal', { gain: 0.5 }); }              // picked up health
   kill()           { this.play('kill', { gain: 0.5, cap: 3 }); }      // killed a monster
-  gameFinish()     { this.stopEnding(); this._ending = this.play('game_finish', { gain: 0.6 }); } // the win-ending song (tracked so it can be stopped)
-  stopEnding()     { if (this._ending) { try { this._ending.src.stop(); } catch (e) { /* already done */ } this._ending = null; } }
-  // Length of the win-ending song in seconds (0 if the clip didn't load) — lets the
-  // credits stay on screen for exactly the song's duration.
+  // Play the win-ending song (tracked so it can be stopped). onEnded (optional) fires
+  // when the song FINISHES playing naturally — NOT when it's stopped early, because
+  // stopEnding() clears the handler before stopping, so a skip can't double-trigger it.
+  gameFinish(onEnded) {
+    this.stopEnding();
+    this._ending = this.play('game_finish', { gain: 0.6 });
+    if (this._ending && onEnded) this._ending.src.onended = () => onEnded();
+  }
+  stopEnding() {
+    if (this._ending) {
+      try { this._ending.src.onended = null; } catch (e) { /* ignore */ } // a manual stop must NOT fire the natural-end callback
+      try { this._ending.src.stop(); } catch (e) { /* already done */ }
+      this._ending = null;
+    }
+  }
+  // Length of the win-ending song in seconds (0 if the clip didn't load).
   endingDuration() { return this.clips['game_finish'] ? this.clips['game_finish'].duration : 0; }
   hurt()           { this.play('hurt', { gain: 0.5, cap: 2 }); }      // player takes damage
   flashlightClick() { this.play('flashlight', { gain: 0.55 }); }      // toggle the flashlight

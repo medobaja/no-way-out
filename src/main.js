@@ -1306,16 +1306,17 @@ function showOutroCredits() {
   void outroCreditsEl.offsetWidth; // reflow so the fade-in transition runs
   outroCreditsEl.classList.add('show');
 
-  // Start the ending song the instant the credits appear, and hold the credits on
-  // screen for the FULL length of the song so the music and credits run — and finish —
-  // together: when the song ends, return to the title. A key / button / click still
-  // skips to the title early (handled by the credits-input guards). Falls back to a
-  // fixed 20 s hold if the song clip didn't load.
-  audio.gameFinish();
+  // Start the ending song the instant the credits appear, and return to the title the
+  // moment the song actually FINISHES — tied to its real 'ended' event, so home happens
+  // exactly when the music ends (no sooner, no later). A key / button / click still
+  // skips early (returnToMenu stops the song and clears the fallback below). If the song
+  // clip somehow didn't load there's no 'ended' event to wait on, so fall back to a hold
+  // (still skippable) purely so the credits can't get stuck forever.
   clearTimeout(creditsTimer);
-  const songDur = audio.endingDuration();
-  const holdMs = (songDur > 0 ? songDur + 0.5 : 20) * 1000; // +0.5 s tail so the last note isn't clipped
-  creditsTimer = setTimeout(() => { if (outroPhase === 'credits') returnToMenu(); }, holdMs);
+  audio.gameFinish(() => { if (outroPhase === 'credits') returnToMenu(); });
+  if (audio.endingDuration() === 0) {
+    creditsTimer = setTimeout(() => { if (outroPhase === 'credits') returnToMenu(); }, 20000);
+  }
 }
 
 function updateOutro(dt) {
