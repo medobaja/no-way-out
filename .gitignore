@@ -8,3 +8,8 @@ dist
 
 # Local-only Claude Code settings
 .claude/settings.local.json
+
+# Media that is not redistributed in the public repo (bring your own)
+public/sounds/
+public/videos/
+public/art/
